@@ -56,7 +56,7 @@ They meet at the BradFusion fabric and share memory (SPMP). They do not share in
 isa/
   BRADVECTOR_ISA.md         the normative ISA reference — 64-bit encoding, all opcode classes
 rtl/
-  verilog/bradvector_core.v synthesisable reference compute engine
+  verilog/bradvector_core.v quarantined prototype (earlier encoding)
   README.md                 RTL guide: pipeline, scoreboard, lint/simulate
 docs/
   00-index.md               documentation index and reading order
@@ -66,7 +66,7 @@ docs/
   04-registers.md           scalar / vector / predicate register files
   05-memory.md              SPMP, cache hierarchy, atomics, textures
   06-execution-model.md     warps, scheduling, occupancy, divergence
-  07-rtl.md                 the bradvector_core reference engine
+  07-rtl.md                 the bradvector_core prototype and its smoke test
   08-extensions.md          BradRT ray tracing + Neuro-Stream AI
   09-platform.md            BradFx / BradGfx / BradApex, the software platform
   10-toolchain.md           bradc, BVRT, bradgdb, BradTimeline, bradlib
@@ -144,9 +144,16 @@ Run it:
 
 ## The RTL
 
-A synthesisable, dual-issue SIMT reference engine: 4 warps, 32 threads per warp, 256-bit vector datapath, round-robin scheduler with a 16-deep scoreboard, in plain Verilog-2001 with no vendor primitives. See [`rtl/README.md`](rtl/README.md).
+A **quarantined prototype** of an earlier, narrower encoding: 4 warps,
+per-warp registers, a 256-bit (8 × 32-bit integer) vector datapath, round-robin
+scheduler with a 16-deep scoreboard, in plain Verilog-2001 with no vendor
+primitives. A bundled smoke test checks reset, launch and fetch plumbing. See
+[`rtl/README.md`](rtl/README.md).
 
-This is a reference instance, not the production shader core; production parts are full-width and ship with Brad Silicon.
+It does **not** implement the published 64-bit ISA — V32–V63 and S32–S255 are
+unaddressable in this encoding, and the published register file has no RTL
+here. It is not the production shader core either; production parts are
+full-width and ship with Brad Silicon.
 
 ## Links
 

@@ -1,24 +1,32 @@
-# The Reference RTL Engine
+# The Prototype RTL Engine
 
-`rtl/verilog/bradvector_core.v` is a compact, synthesisable implementation of the BradVector execution model. It is a **reference engine** — a working, inspectable core that demonstrates how the ISA maps to hardware. Production Torox designs are full-width and ship with Brad Silicon.
+`rtl/verilog/bradvector_core.v` is a **quarantined prototype** of an earlier,
+narrower BradVector encoding. It is not an implementation of the published ISA
+in [`BRADVECTOR_ISA.md`](../isa/BRADVECTOR_ISA.md): the prototype uses 32-bit
+instructions, 6-bit opcodes and 5-bit register fields, so V32–V63 and S32–S255
+are unaddressable. The published register file (256 scalar + 64 × 512-bit
+vector, 16 lanes, 32 warps/cluster) has **no RTL implementation** in this repo.
+
+Production Torox designs are full-width and ship with Brad Silicon.
 
 ## What it implements
 
 | Property | Value |
 |---|---|
 | Module | `bradvector_core` |
-| Style | dual-issue superscalar wide-vector |
+| Style | wide-vector ALU (not per-thread SIMT) |
 | Warps | 4 (`NUM_WARPS`) |
-| Threads/warp | 32 (`THREADS_PER_WARP`) |
-| Registers/thread | 32 (`REGS_PER_THREAD`) |
-| Vector datapath | 256-bit (`VEC_WIDTH`), 8 × FP32 lanes |
-| Scalar register file | 4 × 32 × 32 × 32-bit |
-| Vector register file | 4 × 32 × 32 × 256-bit |
-| Scoreboard | depth 16, per-warp per-reg |
+| Threads/warp | not modeled — registers are per warp |
+| Registers/warp | 32 (`REGS_PER_WARP`) |
+| Vector datapath | 256-bit (`VEC_WIDTH`), 8 × 32-bit integer lanes |
+| Scalar register file | 4 × 32 × 32-bit |
+| Vector register file | 4 × 32 × 256-bit |
+| Scoreboard | depth 16, per-warp per-register |
 | Fetch queue | 4-deep, 128-bit packets (4 × 32-bit instructions) |
-| Pipeline | Fetch → Decode → Issue → VectorRF → VALU/FPU/SFU → Writeback |
+| Pipeline | Fetch → Decode → Issue → VectorRF → Execute → Writeback |
 
-The released engine is a 256-bit, 4-warp slice. The ISA's architectural register file (256 scalar + 64 × 512-bit vector, 32 warps/cluster) is the full target; this engine shows a smaller instance of the same machine.
+There is no floating-point hardware. Opcodes named for FP in earlier revisions
+are integer operations in the current prototype.
 
 ## Top-level interface
 
@@ -28,6 +36,8 @@ module bradvector_core (
     input  wire         rst_n,
     input  wire         enable,
     input  wire [4:0]   warp_id,
+    input  wire         launch,
+    input  wire [31:0]  launch_pc,
     output wire [31:0]  ifetch_addr,
     input  wire [127:0] ifetch_data,
     input  wire         ifetch_valid,
@@ -45,20 +55,23 @@ module bradvector_core (
 
 | Port group | Purpose |
 |---|---|
+| `launch` / `launch_pc` / `warp_id` | activate the selected warp at `launch_pc` |
 | `ifetch_*` | 32-bit fetch address, 128-bit instruction packets (4 instructions) |
 | `mem_*` | 32-bit address, 256-bit read/write data, read/write strobes |
 | `enable` | master run enable |
-| `warp_id` | external warp identification |
 | `busy` | engine is executing |
-| `perf_cnt` | 8-bit performance counter |
+| `perf_cnt` | low byte of the retired-instruction count |
+
+Without a `launch` pulse, every warp is inactive on reset and the fetch FSM
+never leaves `F_IDLE`.
 
 ## Pipeline stages
 
 ```
- F ─────► D ─────► Issue ─────► VectorRF ─────► VALU / FPU / SFU ─────► WB
- fetch    decode   dispatch    register read    execute                 writeback
- (PC,     (opcode  (warp        (scalar +        (ALU / FPU / SFU /      (regfile
-  128b     groups)  select,     vector read)     memory / branch)        write)
+ F ─────► D ─────► Issue ─────► VectorRF ─────► Execute ─────► WB
+ fetch    decode   dispatch    register read   ALU / MEM / BR  writeback
+ (PC,     (opcode  (warp       (scalar +       (integer ops)   (regfile
+  128b     groups)  select,    vector read)                    write)
   packet)           scoreboard)
 ```
 
@@ -67,40 +80,41 @@ module bradvector_core (
 - Round-robin warp selection across the 4 warps
 - Fetch FSM: `F_IDLE` → `F_WAIT` → `F_READY`
 - 128-bit packet latched (`4 × 32-bit` instructions), one slot consumed at a time
-- Only active warps are selected (`warp_active[warp] != 0`)
+- PC advances by **4** per slot; only launched (active) warps are fetched
 
 ### Decode (D)
 
 - Instruction slots decoded against the 6-bit opcode groups
 - Destination/source register fields extracted
-- Reads the scalar and vector register files
+- No thread field: the prototype addresses registers per warp
 
 ### Issue
 
 - Warp selected for issue; scoreboard checked
-- **Scoreboard**: `sb_scalar_rdy` / `sb_vec_rdy`, depth 16, per warp, per register. An instruction waiting on a not-ready register is held until the producing instruction clears it
-- Dual-issue: an ALU instruction and a memory instruction can issue together
+- **Scoreboard**: `sb_scalar_rdy` / `sb_vec_rdy`, depth 16, per warp, per
+  register. An instruction waiting on a not-ready register is held until the
+  producing instruction clears it
 
 ### VectorRF
 
-- Vector register read stage
-- Scalar operand gathering and lane broadcast
+- Vector register read stage (256-bit, per warp)
+- Scalar operand read and lane broadcast
 
-### Execute (VALU / FPU / SFU)
+### Execute
 
-Execute units, selected by opcode group:
+Execute paths, selected by opcode group:
 
-| Group | Value | Unit |
+| Group | Value | Operation |
 |---|---|---|
 | `OP_VEC_ALU` | `6'h00` | vector integer ALU |
-| `OP_FPU_FMA` | `6'h01` | FP fused multiply-add |
-| `OP_FPU_ADD` | `6'h02` | FP add |
-| `OP_FPU_MUL` | `6'h03` | FP multiply |
-| `OP_FPU_MIN` | `6'h04` | FP min |
-| `OP_FPU_MAX` | `6'h05` | FP max |
-| `OP_FPU_CMP` | `6'h06` | FP compare |
-| `OP_FPU_ABS` | `6'h07` | FP absolute |
-| `OP_FPU_NEG` | `6'h08` | FP negate |
+| `OP_VEC_MAC` | `6'h01` | integer multiply-accumulate |
+| `OP_VEC_ADD` | `6'h02` | integer add |
+| `OP_VEC_MUL` | `6'h03` | integer multiply |
+| `OP_VEC_MIN` | `6'h04` | integer min |
+| `OP_VEC_MAX` | `6'h05` | integer max |
+| `OP_VEC_CMP` | `6'h06` | integer compare |
+| `OP_VEC_ABS` | `6'h07` | integer absolute |
+| `OP_VEC_NEG` | `6'h08` | integer negate |
 | `OP_INT_ADD` | `6'h10` | integer add |
 | `OP_INT_SUB` | `6'h11` | integer subtract |
 | `OP_INT_MUL` | `6'h12` | integer multiply |
@@ -111,8 +125,8 @@ Execute units, selected by opcode group:
 | `OP_SCATTER` | `6'h31` | scatter store |
 | `OP_LOAD` | `6'h32` | load |
 | `OP_STORE` | `6'h33` | store |
-| `OP_BRANCH` | `6'h40` | branch |
-| `OP_SYNC` | `6'h41` | barrier / sync |
+| `OP_BRANCH` | `6'h20` | branch |
+| `OP_SYNC` | `6'h21` | barrier / sync |
 
 ### Writeback (WB)
 
@@ -124,37 +138,45 @@ Execute units, selected by opcode group:
 | Register | Purpose |
 |---|---|
 | `warp_pc[0:3]` | program counter per warp |
-| `warp_active[0:3]` | active lane mask per warp |
-| `warp_divergent[0:3]` | warp currently split by control flow |
-| `warp_lane_mask[0:3]` | participating lanes |
+| `warp_active[0:3]` | launched/active flag per warp |
+| `warp_divergent[0:3]` | warp currently split by control flow (placeholder) |
+| `warp_lane_mask[0:3]` | 8-bit participating-lane mask |
 | `warp_issue_cnt[0:3]` | outstanding issue count |
-
-This is the hardware embodiment of the [execution model](06-execution-model.md): per-warp PCs, divergence tracking, and a scoreboard that implements the ISA's dependence rules without stalling the whole machine.
 
 ## Register files
 
-Two arrays, each `NUM_WARPS × THREADS_PER_WARP × REGS_PER_THREAD` entries:
+Two arrays, each `NUM_WARPS × REGS_PER_WARP` entries:
 
 - `scalar_rf` — 32-bit per entry
 - `vec_rf` — 256-bit per entry
 
-Because every resident thread has its own physical registers, warp switching is free — the scheduler points at a different warp's slice rather than saving and restoring state.
+Every register is addressed as `{warp_id, reg}`. There is no per-thread
+register slice in this prototype.
 
 ## Simulation and lint
 
-The core is plain Verilog-2001 and requires no vendor primitives. It can be linted with Verilator and simulated with Icarus Verilog:
+The core is plain Verilog-2001 and requires no vendor primitives.
 
 ```bash
-verilator --lint-only rtl/verilog/bradvector_core.v
-iverilog -o bv.vvp rtl/verilog/bradvector_core.v
+# Elaborate
+iverilog -g2012 -t null rtl/verilog/bradvector_core.v
+
+# Bundled smoke test (expect "PASS: bradvector_core smoke test")
+iverilog -g2012 -o /tmp/bv.out \
+  rtl/verilog/tb_bradvector_core.v rtl/verilog/bradvector_core.v
+vvp /tmp/bv.out
 ```
 
-Wire `ifetch_*` to an instruction memory holding `.brsh` / BVRT-dispatched instructions, and `mem_*` to an SPMP model. The `busy` output indicates execution; `perf_cnt` counts retired work for profiling.
+The bundled test checks reset, launch and fetch plumbing only — it is **not**
+an ISA conformance test. BVRT remains the software golden reference for
+BradVector behavior.
 
 ## Honest scope
 
-- This engine is a **reference**, not the production Torox shader core. The production core is full-width (512-bit vector) and integrates more warps, larger caches, and the BradRT / Neuro-Stream units as separate blocks.
-- There is **no bundled testbench** for `bradvector_core.v` in this repository — it is provided as an ISA-referencing implementation. The runtime (`BVRT`) is the software golden reference for BradVector behavior.
-- Resource utilisation and F_max depend on the target and are not quoted here; production numbers are a Brad Silicon matter.
+- This is a **prototype of an earlier encoding**, not the production Torox
+  shader core and not an implementation of the published BradVector ISA.
+- No thread IDs, no floating-point hardware, no published-ISA register file.
+- Resource utilisation and F_max are not quoted here; production numbers are a
+  Brad Silicon matter.
 
 See also: [Execution model](06-execution-model.md), [ISA reference](../isa/BRADVECTOR_ISA.md), [Platform](09-platform.md).

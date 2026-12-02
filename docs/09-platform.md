@@ -103,7 +103,7 @@ The platform commit is explicit about what exists and what does not:
 | ISA specified | SOLID — this repo |
 | Toolchain runs | SHIPPED — bradc, BVRT, bradgdb, BradTimeline, braddev |
 | Browser execution | SHIPPED — WASM build on the website |
-| Reference RTL | SHIPPED — `bradvector_core.v` |
+| Reference RTL | NOT SHIPPED — quarantined prototype of an earlier encoding; published ISA has no RTL |
 | Library stack | DESIGNED |
 | Production silicon | DESIGNED |
 | Brad-CVT translation | scoped, not shipped |

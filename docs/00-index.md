@@ -8,7 +8,7 @@ The official programmer-visible reference for the Brad Devices GPU / accelerator
 isa/
   BRADVECTOR_ISA.md         the normative ISA reference (64-bit encoding, all opcode classes)
 rtl/
-  verilog/bradvector_core.v synthesisable reference compute engine
+  verilog/bradvector_core.v quarantined prototype (earlier encoding)
   README.md                 RTL reference guide
 docs/
   00-index.md               you are here
@@ -18,7 +18,7 @@ docs/
   04-registers.md           scalar / vector / predicate register files
   05-memory.md              SPMP, cache hierarchy, atomics, textures
   06-execution-model.md     warps, scheduling, occupancy, divergence
-  07-rtl.md                 the bradvector_core reference engine
+  07-rtl.md                 the bradvector_core prototype and its smoke test
   08-extensions.md          BradRT ray tracing + Neuro-Stream AI
   09-platform.md            BradFx / BradGfx / BradApex, dies, the software platform
   10-toolchain.md           bradc, BVRT, bradgdb, BradTimeline, bradlib

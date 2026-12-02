@@ -1,31 +1,39 @@
-# BradVector RTL — Reference Engine Guide
+# BradVector RTL — Prototype Guide
 
-This directory contains the synthesisable reference implementation of the BradVector execution model.
+This directory contains a **quarantined prototype** of an earlier, narrower
+BradVector encoding. It does **not** implement the published ISA in
+`isa/BRADVECTOR_ISA.md`: the prototype uses 32-bit instructions with 6-bit
+opcodes and 5-bit register fields, so V32–V63 and S32–S255 are unaddressable.
+The published register file (256 scalars, 64 × 512-bit vectors, 16 lanes) has
+no RTL implementation yet.
 
 ## Files
 
 ```
 verilog/
-  bradvector_core.v   dual-issue SIMT compute engine, 4 warps, 256-bit vector datapath
+  bradvector_core.v       quarantined prototype (earlier encoding)
+  tb_bradvector_core.v    smoke test: reset, launch, fetch plumbing
 ```
 
 ## Overview
 
-`bradvector_core` is a compact, inspectable instance of a Torox shader core:
+`bradvector_core` is a 4-warp wide-vector ALU prototype. It is not a 32-thread
+SIMT core: registers are per warp, and the lane mask covers the 8-lane datapath.
 
 | Property | Value |
 |---|---|
-| Warps | 4 |
-| Threads per warp | 32 |
-| Registers per thread | 32 |
-| Vector datapath | 256-bit (8 × FP32 lanes) |
-| Scalar register file | 4 × 32 × 32 × 32-bit |
-| Vector register file | 4 × 32 × 32 × 256-bit |
-| Scoreboard | depth 16, per-warp per-register |
-| Fetch | 128-bit packets (4 × 32-bit instructions), 4-deep |
-| Pipeline | Fetch → Decode → Issue → VectorRF → VALU/FPU/SFU → Writeback |
+| Warps | 4 (`NUM_WARPS`) |
+| Threads per warp | not modeled (per-warp registers) |
+| Registers per warp | 32 (`REGS_PER_WARP`) |
+| Vector datapath | 256-bit (`VEC_WIDTH`), 8 × 32-bit integer lanes |
+| Scalar register file | 4 × 32 × 32-bit |
+| Vector register file | 4 × 32 × 256-bit |
+| Scoreboard | depth 16, per warp, per register |
+| Fetch | 128-bit packets (4 × 32-bit instructions) |
+| Pipeline | Fetch → Decode → Issue → VectorRF → Execute → Writeback |
 
-It implements 6-bit opcode groups covering vector ALU, FP FMA/add/mul/min/max/compare/abs/neg, integer add/sub/mul/64-bit/logic/shift, gather/scatter/load/store, branch and sync.
+There is no floating-point hardware. The `OP_VEC_*` opcodes are integer
+operations (add, mul, MAC, min, max, compare, abs, neg).
 
 ## Interface
 
@@ -35,6 +43,8 @@ module bradvector_core (
     input  wire         rst_n,
     input  wire         enable,
     input  wire [4:0]   warp_id,
+    input  wire         launch,
+    input  wire [31:0]  launch_pc,
     output wire [31:0]  ifetch_addr,
     input  wire [127:0] ifetch_data,
     input  wire         ifetch_valid,
@@ -50,42 +60,48 @@ module bradvector_core (
 );
 ```
 
-- `ifetch_*` — instruction fetch: 32-bit address, 128-bit packet
-- `mem_*` — data memory: 32-bit address, 256-bit read/write data
-- `enable` — master run enable
-- `warp_id` — external warp identification
-- `busy` — engine executing
-- `perf_cnt` — retirement counter
+- `launch` / `launch_pc` / `warp_id` — pulse `launch` to activate the selected
+  warp at `launch_pc`; without it every warp is inactive on reset and fetch
+  never starts.
+- `ifetch_*` — instruction fetch: 32-bit address, 128-bit packet.
+- `mem_*` — data memory: 32-bit address, 256-bit read/write data.
+- `enable` — master run enable.
+- `busy` — engine executing.
+- `perf_cnt` — low byte of the retired-instruction count.
 
 ## Pipeline and hazards
 
-- **Fetch:** round-robin warp selection; only active warps are fetched; a 128-bit packet yields four instructions.
-- **Issue:** gated by the scoreboard — a warp waits only on the specific registers its instruction consumes; other warps keep issuing.
-- **Execute:** separate VALU / FPU / SFU paths selected by opcode group.
+- **Fetch:** round-robin across active warps; a 128-bit packet yields four
+  instructions; PC advances by 4 per instruction slot.
+- **Issue:** scoreboard-gated; a warp waits only on the registers its
+  instruction consumes.
+- **Execute:** integer vector ALU, scalar ALU, memory and branch paths.
 - **Writeback:** clears scoreboard bits so dependent instructions release.
 
-Warp switching is free: every resident warp's registers are physically present, so the scheduler selects a different warp instead of saving state.
-
-## Lint and simulate
+## Simulate
 
 No vendor primitives are required.
 
-Verilator:
 ```bash
-verilator --lint-only rtl/verilog/bradvector_core.v
+# Lint/elaborate
+iverilog -g2012 -t null rtl/verilog/bradvector_core.v
+
+# Smoke test (expect "PASS: bradvector_core smoke test")
+iverilog -g2012 -o /tmp/bv.out \
+  rtl/verilog/tb_bradvector_core.v rtl/verilog/bradvector_core.v
+vvp /tmp/bv.out
 ```
 
-Icarus Verilog:
-```bash
-iverilog -o bv.vvp rtl/verilog/bradvector_core.v
-```
-
-To run, attach an instruction memory serving `.brsh` / BVRT-dispatched packets to `ifetch_*`, and an SPMP model to `mem_*`. Watch `busy` for completion and `perf_cnt` for retired work.
+The smoke test exercises reset, launch and fetch plumbing only. It is not an
+ISA conformance test — BVRT remains the software golden reference for
+BradVector behavior.
 
 ## Scope and honesty
 
-- This is a **reference engine**, not the production Torox shader core. Production parts are full-width (512-bit vector), integrate more warps, and include the BradRT and Neuro-Stream blocks as separate units.
-- **No testbench is bundled** in this repository. BVRT (the runtime) is the software golden reference for BradVector behavior; use it to check the RTL instruction-for-instruction.
-- Resource utilisation and F_max are target-dependent and not quoted. Production numbers are a Brad Silicon matter.
+- This is a **prototype of an earlier encoding**, not the published BradVector
+  ISA and not the production Torox shader core.
+- No thread IDs, no floating point, no published-ISA register file.
+- Resource utilisation and F_max are not quoted; nothing here is a SHIPPED
+  hardware receipt.
 
 See [`../docs/07-rtl.md`](../docs/07-rtl.md) for the full guide.
