@@ -12,7 +12,7 @@ no RTL implementation yet.
 ```
 verilog/
   bradvector_core.v       quarantined prototype (earlier encoding)
-  tb_bradvector_core.v    smoke test: reset, launch, fetch plumbing
+  tb_bradvector_core.v    smoke test: launch/fetch + slot encoding
 ```
 
 ## Overview
@@ -34,6 +34,21 @@ SIMT core: registers are per warp, and the lane mask covers the 8-lane datapath.
 
 There is no floating-point hardware. The `OP_VEC_*` opcodes are integer
 operations (add, mul, MAC, min, max, compare, abs, neg).
+
+## Instruction encoding (settled)
+
+Each 128-bit fetch packet holds four independent 32-bit words. Every field
+lives inside its own word, so slot N can never read bits from slot N+1:
+
+```
+[31:26] opcode (6)   [25:21] dst (5)    [20:16] src1 (5)
+[15:11] src2 (5)     [10:6]  src3 (5)   [5:1]   predicate reg (5)
+[0]     predicate enable
+```
+
+There is no immediate field. Memory and branch offsets come from `src2` as a
+32-bit register value; `LOGIC` and `SHIFT` use `src3[1:0]` as the function
+selector. PC advances by 4 per slot, matching the 4-byte instruction width.
 
 ## Interface
 
@@ -92,9 +107,9 @@ iverilog -g2012 -o /tmp/bv.out \
 vvp /tmp/bv.out
 ```
 
-The smoke test exercises reset, launch and fetch plumbing only. It is not an
-ISA conformance test — BVRT remains the software golden reference for
-BradVector behavior.
+The smoke test exercises reset, launch, fetch plumbing and independent
+decoding of slot 0 and slot 3. It is not an ISA conformance test — BVRT
+remains the software golden reference for BradVector behavior.
 
 ## Scope and honesty
 

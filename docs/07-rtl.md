@@ -80,13 +80,22 @@ never leaves `F_IDLE`.
 - Round-robin warp selection across the 4 warps
 - Fetch FSM: `F_IDLE` → `F_WAIT` → `F_READY`
 - 128-bit packet latched (`4 × 32-bit` instructions), one slot consumed at a time
-- PC advances by **4** per slot; only launched (active) warps are fetched
+- PC advances by **4** per slot, matching the 4-byte word; only launched
+  (active) warps are fetched
 
 ### Decode (D)
 
-- Instruction slots decoded against the 6-bit opcode groups
-- Destination/source register fields extracted
-- No thread field: the prototype addresses registers per warp
+Each slot is one self-contained 32-bit word; no field crosses a slot boundary:
+
+```
+[31:26] opcode (6)   [25:21] dst (5)    [20:16] src1 (5)
+[15:11] src2 (5)     [10:6]  src3 (5)   [5:1]   predicate reg (5)
+[0]     predicate enable
+```
+
+There is no immediate field: memory and branch offsets use `src2` as a
+register, and `LOGIC` / `SHIFT` use `src3[1:0]` as the function selector.
+No thread field: the prototype addresses registers per warp.
 
 ### Issue
 
@@ -167,9 +176,9 @@ iverilog -g2012 -o /tmp/bv.out \
 vvp /tmp/bv.out
 ```
 
-The bundled test checks reset, launch and fetch plumbing only — it is **not**
-an ISA conformance test. BVRT remains the software golden reference for
-BradVector behavior.
+The bundled test checks reset, launch, fetch plumbing and independent
+decoding of slot 0 and slot 3 — it is **not** an ISA conformance test.
+BVRT remains the software golden reference for BradVector behavior.
 
 ## Honest scope
 

@@ -147,7 +147,8 @@ Run it:
 A **quarantined prototype** of an earlier, narrower encoding: 4 warps,
 per-warp registers, a 256-bit (8 × 32-bit integer) vector datapath, round-robin
 scheduler with a 16-deep scoreboard, in plain Verilog-2001 with no vendor
-primitives. A bundled smoke test checks reset, launch and fetch plumbing. See
+primitives. A bundled smoke test checks reset, launch, fetch plumbing and slot
+encoding. See
 [`rtl/README.md`](rtl/README.md).
 
 It does **not** implement the published 64-bit ISA — V32–V63 and S32–S255 are

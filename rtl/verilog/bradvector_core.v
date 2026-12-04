@@ -29,6 +29,9 @@
 /// - No floating-point hardware: the OP_VEC_* ops are integer ops.
 /// - Register files are sized per warp (not per thread) to match the
 ///   prototype's actual addressing model.
+/// - Instruction encoding is settled as one self-contained 32-bit word per
+///   slot (4 words per 128-bit fetch packet). No field crosses a slot; the
+///   earlier immediate/width fields were unencodable and are gone.
 /// - A basic smoke testbench is provided (tb_bradvector_core.v); BVRT remains
 ///   the semantic golden reference for BradVector behavior.
 
@@ -202,26 +205,30 @@ module bradvector_core (
     reg [4:0]   d_src1_reg;
     reg [4:0]   d_src2_reg;
     reg [4:0]   d_src3_reg;
-    reg [31:0]  d_imm;
     reg         d_is_vector;
     reg         d_is_scalar;
     reg         d_is_mem;
     reg         d_is_alu;
     reg         d_is_branch;
-    reg [1:0]   d_width;       /// 0=32b, 1=64b, 2=128b, 3=256b
     reg [4:0]   d_warp_id;
     reg         d_predicate_on;
     reg [4:0]   d_pred_reg;
     reg [1:0]   d_slot;
 
-    // Decode the instruction
-    wire [5:0]  raw_op     = f_insn_packet[{f_slot, 5'd5} +: 6];
-    wire [4:0]  raw_dst    = f_insn_packet[{f_slot, 5'd5} + 6 +: 5];
-    wire [4:0]  raw_src1   = f_insn_packet[{f_slot, 5'd5} + 11 +: 5];
-    wire [4:0]  raw_src2   = f_insn_packet[{f_slot, 5'd5} + 16 +: 5];
-    wire [4:0]  raw_src3   = f_insn_packet[{f_slot, 5'd5} + 21 +: 5];
-    wire [4:0]  raw_pred   = f_insn_packet[{f_slot, 5'd5} + 26 +: 5];
-    wire        raw_pred_en = f_insn_packet[{f_slot, 5'd5} + 31];
+    // Settled 32-bit encoding. One word per slot, no cross-slot fields:
+    //   [31:26] opcode (6)   [25:21] dst (5)    [20:16] src1 (5)
+    //   [15:11] src2 (5)     [10:6]  src3 (5)   [5:1]   predicate reg (5)
+    //   [0]     predicate enable
+    // There is no immediate field. Memory branches use src2 as a 32-bit
+    // offset; LOGIC/SHIFT use src3[1:0] as the function selector.
+    wire [31:0] raw_word    = f_insn_packet[{f_slot, 5'd0} +: 32];
+    wire [5:0]  raw_op     = raw_word[31:26];
+    wire [4:0]  raw_dst    = raw_word[25:21];
+    wire [4:0]  raw_src1   = raw_word[20:16];
+    wire [4:0]  raw_src2   = raw_word[15:11];
+    wire [4:0]  raw_src3   = raw_word[10:6];
+    wire [4:0]  raw_pred   = raw_word[5:1];
+    wire        raw_pred_en = raw_word[0];
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -232,13 +239,11 @@ module bradvector_core (
             d_src1_reg     <= 5'd0;
             d_src2_reg     <= 5'd0;
             d_src3_reg     <= 5'd0;
-            d_imm          <= 32'd0;
             d_is_vector    <= 1'b0;
             d_is_scalar    <= 1'b0;
             d_is_mem       <= 1'b0;
             d_is_alu       <= 1'b0;
             d_is_branch    <= 1'b0;
-            d_width        <= 2'd0;
             d_warp_id      <= 5'd0;
             d_predicate_on <= 1'b0;
             d_pred_reg     <= 5'd0;
@@ -251,7 +256,6 @@ module bradvector_core (
             d_src1_reg     <= raw_src1;
             d_src2_reg     <= raw_src2;
             d_src3_reg     <= raw_src3;
-            d_imm          <= f_insn_packet[{f_slot, 5'd5} + 32 +: 32];
             d_predicate_on <= raw_pred_en;
             d_pred_reg     <= raw_pred;
             d_warp_id      <= f_warp_id;
@@ -261,7 +265,6 @@ module bradvector_core (
             d_is_mem       <= (raw_op[5:4] == 2'b11);
             d_is_alu       <= (raw_op[5:4] == 2'b00 || raw_op[5:4] == 2'b01);
             d_is_branch    <= (raw_op[5:4] == 2'b10);
-            d_width        <= f_insn_packet[{f_slot, 5'd5} + 37 +: 2];
         end
     end
 
@@ -275,7 +278,6 @@ module bradvector_core (
     reg [4:0]   i_src1_reg;
     reg [4:0]   i_src2_reg;
     reg [4:0]   i_src3_reg;
-    reg [31:0]  i_imm;
     reg [31:0]  i_src1_val;
     reg [31:0]  i_src2_val;
     reg [31:0]  i_src3_val;
@@ -284,7 +286,6 @@ module bradvector_core (
     reg         i_is_mem;
     reg         i_is_alu;
     reg         i_is_branch;
-    reg [1:0]   i_width;
     reg [4:0]   i_warp_id;
     reg         i_pred_ok;
     reg         i_stall;
@@ -301,7 +302,6 @@ module bradvector_core (
             i_src1_reg  <= 5'd0;
             i_src2_reg  <= 5'd0;
             i_src3_reg  <= 5'd0;
-            i_imm       <= 32'd0;
             i_src1_val  <= 32'd0;
             i_src2_val  <= 32'd0;
             i_src3_val  <= 32'd0;
@@ -310,7 +310,6 @@ module bradvector_core (
             i_is_mem    <= 1'b0;
             i_is_alu    <= 1'b0;
             i_is_branch <= 1'b0;
-            i_width     <= 2'd0;
             i_warp_id   <= 5'd0;
             i_pred_ok   <= 1'b1;
             i_stall     <= 1'b0;
@@ -336,13 +335,11 @@ module bradvector_core (
                 i_src1_reg  <= d_src1_reg;
                 i_src2_reg  <= d_src2_reg;
                 i_src3_reg  <= d_src3_reg;
-                i_imm       <= d_imm;
                 i_is_vector <= d_is_vector;
                 i_is_scalar <= d_is_scalar;
                 i_is_mem    <= d_is_mem;
                 i_is_alu    <= d_is_alu;
                 i_is_branch <= d_is_branch;
-                i_width     <= d_width;
                 i_warp_id   <= d_warp_id;
                 i_pred_ok   <= !d_predicate_on ||
                                (scalar_rf[{d_warp_idx, d_pred_reg}] != 0);
@@ -367,7 +364,6 @@ module bradvector_core (
     reg [31:0]  r_src1_val;
     reg [31:0]  r_src2_val;
     reg [31:0]  r_src3_val;
-    reg [31:0]  r_imm;
     reg [VEC_WIDTH-1:0] r_vec_src1;
     reg [VEC_WIDTH-1:0] r_vec_src2;
     reg [VEC_WIDTH-1:0] r_vec_src3;
@@ -376,7 +372,6 @@ module bradvector_core (
     reg         r_is_scalar;
     reg         r_is_mem;
     reg         r_is_alu;
-    reg [1:0]   r_width;
     reg [4:0]   r_warp_id;
     reg         r_pred_ok;
     reg [VEC_LANES-1:0] r_lane_mask;
@@ -392,7 +387,6 @@ module bradvector_core (
             r_src1_val    <= 32'd0;
             r_src2_val    <= 32'd0;
             r_src3_val    <= 32'd0;
-            r_imm         <= 32'd0;
             r_vec_src1    <= {VEC_WIDTH{1'b0}};
             r_vec_src2    <= {VEC_WIDTH{1'b0}};
             r_vec_src3    <= {VEC_WIDTH{1'b0}};
@@ -400,7 +394,6 @@ module bradvector_core (
             r_is_scalar   <= 1'b0;
             r_is_mem      <= 1'b0;
             r_is_alu      <= 1'b0;
-            r_width       <= 2'd0;
             r_warp_id     <= 5'd0;
             r_pred_ok     <= 1'b1;
             r_lane_mask   <= {VEC_LANES{1'b1}};
@@ -413,12 +406,10 @@ module bradvector_core (
             r_src1_val  <= i_src1_val;
             r_src2_val  <= i_src2_val;
             r_src3_val  <= i_src3_val;
-            r_imm       <= i_imm;
             r_is_vector <= i_is_vector;
             r_is_scalar <= i_is_scalar;
             r_is_mem    <= i_is_mem;
             r_is_alu    <= i_is_alu;
-            r_width     <= i_width;
             r_warp_id   <= i_warp_id;
             r_pred_ok   <= i_pred_ok;
             r_lane_mask <= warp_lane_mask[i_warp_idx];
@@ -461,7 +452,6 @@ module bradvector_core (
     reg         e_is_vector;
     reg         e_is_scalar;
     reg         e_is_mem;
-    reg [1:0]   e_width;
     reg [VEC_LANES-1:0] e_lane_mask;
 
     // Combinational next values (avoids multi-driver with seq stage register)
@@ -600,21 +590,21 @@ module bradvector_core (
                 end
 
                 OP_LOGIC: begin
-                    case (r_imm[3:0])
-                        4'd0: for (li = 0; li < VEC_LANES; li = li + 1)
+                    case (r_src3_val[1:0])
+                        2'd0: for (li = 0; li < VEC_LANES; li = li + 1)
                                 e_vec_next[li*32 +: 32] = vec_lane_in1[li] & vec_lane_in2[li];
-                        4'd1: for (li = 0; li < VEC_LANES; li = li + 1)
+                        2'd1: for (li = 0; li < VEC_LANES; li = li + 1)
                                 e_vec_next[li*32 +: 32] = vec_lane_in1[li] | vec_lane_in2[li];
-                        4'd2: for (li = 0; li < VEC_LANES; li = li + 1)
+                        2'd2: for (li = 0; li < VEC_LANES; li = li + 1)
                                 e_vec_next[li*32 +: 32] = vec_lane_in1[li] ^ vec_lane_in2[li];
-                        4'd3: for (li = 0; li < VEC_LANES; li = li + 1)
+                        2'd3: for (li = 0; li < VEC_LANES; li = li + 1)
                                 e_vec_next[li*32 +: 32] = ~vec_lane_in1[li];
                         default: e_vec_next = r_vec_src1;
                     endcase
                 end
 
                 OP_SHIFT: begin
-                    case (r_imm[1:0])
+                    case (r_src3_val[1:0])
                         2'd0: for (li = 0; li < VEC_LANES; li = li + 1)
                                 e_vec_next[li*32 +: 32] = vec_lane_in1[li] << vec_lane_in2[li][4:0];
                         2'd1: for (li = 0; li < VEC_LANES; li = li + 1)
@@ -637,12 +627,12 @@ module bradvector_core (
                 end
 
                 OP_LOAD: begin
-                    e_mem_addr_next = r_src1_val + r_imm;
+                    e_mem_addr_next = r_src1_val + r_src2_val;
                     e_mem_read_next = 1'b1;
                 end
 
                 OP_STORE: begin
-                    e_mem_addr_next  = r_src1_val + r_imm;
+                    e_mem_addr_next  = r_src1_val + r_src2_val;
                     e_mem_wdata_next = r_vec_src1;
                     e_mem_write_next = 1'b1;
                 end
@@ -650,7 +640,7 @@ module bradvector_core (
                 // -- Branch operations --
                 OP_BRANCH: begin
                     e_branch_taken_next  = 1'b1;
-                    e_branch_target_next = r_src1_val + r_imm;
+                    e_branch_target_next = r_src1_val + r_src2_val;
                 end
 
                 OP_SYNC: begin
@@ -684,7 +674,6 @@ module bradvector_core (
             e_is_vector     <= 1'b0;
             e_is_scalar     <= 1'b0;
             e_is_mem        <= 1'b0;
-            e_width         <= 2'd0;
             e_lane_mask     <= {VEC_LANES{1'b0}};
         end else begin
             e_valid         <= r_valid && r_pred_ok;
@@ -703,7 +692,6 @@ module bradvector_core (
             e_is_vector     <= r_is_vector;
             e_is_scalar     <= r_is_scalar;
             e_is_mem        <= r_is_mem;
-            e_width         <= r_width;
             e_lane_mask     <= r_lane_mask;
         end
     end
