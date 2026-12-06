@@ -558,7 +558,8 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
                    first operand, for loads the second. */
                 int store_val_v = (op == BV_OP_STOREV);
                 int want_base = OC_S;
-                int want_val  = store_val_v ? OC_V : OC_S;
+                /* LOADV and STOREV both carry a vector operand. */
+                int want_val  = (op == BV_OP_LOADV || store_val_v) ? OC_V : OC_S;
                 if ((is_store ? d.cls : a1.cls) != want_base) {
                     b_err(err, lx.line, "memory base must be S#");
                     return -1;

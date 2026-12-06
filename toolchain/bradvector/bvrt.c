@@ -57,6 +57,21 @@ static void wr_s(struct bvrt_device *dev, int lane, uint8_t reg, uint32_t v)
         dev->wp->s[lane][reg] = v;
 }
 
+/* Byte address = signed scalar base + signed 8-bit immediate.
+ * The range test is done in int64: a negative base must not wrap through
+ * size_t and slip past `addr + n > mem_size`. */
+static int mem_addr_ok(const struct bvrt_device *dev, uint32_t base,
+                       int8_t imm, size_t bytes, size_t *out)
+{
+    int64_t addr = (int64_t)(int32_t)base + (int64_t)imm;
+    uint64_t msz = (uint64_t)dev->mem_size;
+    if (addr < 0 || (uint64_t)addr > msz ||
+        (uint64_t)bytes > msz - (uint64_t)addr)
+        return 0;
+    *out = (size_t)addr;
+    return 1;
+}
+
 static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
                                    struct bv_insn in)
 {
@@ -376,8 +391,9 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
     case BV_OP_LOAD:
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
-                size_t addr = (size_t)(int32_t)w->s[l][in.src1] + in.imm;
-                if (addr + 4 > dev->mem_size) return bvrt_trap(dev, w, "LOAD oob");
+                size_t addr;
+                if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm, 4, &addr))
+                    return bvrt_trap(dev, w, "LOAD oob");
                 uint32_t v;
                 memcpy(&v, dev->mem + addr, 4);
                 wr_s(dev, l, in.dst, v);
@@ -386,29 +402,32 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
     case BV_OP_LOADV:   /* load 64 bytes into vector reg */
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
-                size_t addr = (size_t)(int32_t)w->s[l][in.src1] + in.imm;
-                if (addr + BV_VEC_LANES * 4 > dev->mem_size)
+                size_t addr;
+                if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm,
+                                 BV_VEC_LANES * 4, &addr))
                     return bvrt_trap(dev, w, "LOADV oob");
                 for (int li = 0; li < BV_VEC_LANES; li++) {
                     uint32_t v;
                     memcpy(&v, dev->mem + addr + li * 4, 4);
-                    wr_s(dev, l, in.dst * BV_VEC_LANES + li, v);
+                    VRD(dev, l, in.dst, li) = v;
                 }
             }
         break;
     case BV_OP_STORE:
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
-                size_t addr = (size_t)(int32_t)w->s[l][in.src1] + in.imm;
-                if (addr + 4 > dev->mem_size) return bvrt_trap(dev, w, "STORE oob");
+                size_t addr;
+                if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm, 4, &addr))
+                    return bvrt_trap(dev, w, "STORE oob");
                 memcpy(dev->mem + addr, &w->s[l][in.dst], 4);
             }
         break;
     case BV_OP_STOREV:
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
-                size_t addr = (size_t)(int32_t)w->s[l][in.src1] + in.imm;
-                if (addr + BV_VEC_LANES * 4 > dev->mem_size)
+                size_t addr;
+                if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm,
+                                 BV_VEC_LANES * 4, &addr))
                     return bvrt_trap(dev, w, "STOREV oob");
                 for (int li = 0; li < BV_VEC_LANES; li++) {
                     uint32_t v = VR(dev, l, in.dst, li);
@@ -419,8 +438,9 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
     case BV_OP_ATOMIC_ADD:   /* serialize lanes; dst gets old value */
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
-                size_t addr = (size_t)(int32_t)w->s[l][in.src1] + in.imm;
-                if (addr + 4 > dev->mem_size) return bvrt_trap(dev, w, "ATOMIC oob");
+                size_t addr;
+                if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm, 4, &addr))
+                    return bvrt_trap(dev, w, "ATOMIC oob");
                 uint32_t old;
                 memcpy(&old, dev->mem + addr, 4);
                 uint32_t nv = old + w->s[l][in.src2];

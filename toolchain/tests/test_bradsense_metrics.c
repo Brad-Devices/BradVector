@@ -411,8 +411,7 @@ int main(int argc, char **argv)
     {
         const double PSNR_SLACK_DB = 0.50;   /* improvement is fine, loss is not */
         const double SSIM_SLACK     = 0.02;
-        // injected fault: pretend a flicker regression and confirm it is caught
-    const double SCINT_SLACK    = 0.0005;/* should be exactly 0 *//* should be exactly 0 */
+        const double SCINT_SLACK    = 0.0;  /* deterministic: no flicker tolerated */
         const char *golden_path = GOLDEN_PATH;
         FILE *gf;
         int have_golden = 0;

@@ -240,11 +240,84 @@ static void test_bradtimeline(void)
     bvrt_destroy(dev);
 }
 
+
+/* Negative scalar base must trap, not wrap around size_t and pass the
+ * bounds check.  Old code returned BV_HALT after an OOB read. */
+static const char oob_src[] =
+    ".kernel oob\n"
+    "NOT S3, S0\n"          /* S3 = 0xFFFFFFFF -> (int32_t)-1 */
+    "LOAD S4, S3, 0\n"      /* negative address: must trap */
+    "EXIT\n"
+    ".end\n";
+
+static void test_bvrt_negative_address_traps(void)
+{
+    uint64_t insns[64];
+    struct bvbc_image img;
+    memset(&img, 0, sizeof(img));
+    img.insns = insns;
+    struct bradc_error e;
+    CHECK(bradc_assemble(oob_src, &img, &e) == 0);
+
+    bvrt_device *dev = bvrt_create(4096);
+    CHECK(dev);
+    CHECK(bvrt_load(dev, &img) == 0);
+    memset(TEST_MEM(dev), 0, 4096);
+    CHECK(bvrt_launch(dev, "oob", NULL, 0) == 0);
+    CHECK(bvrt_run(dev, 1000) == BV_TRAP);
+
+    bvrt_destroy(dev);
+    printf("  BVRT negative-address LOAD traps ok\n");
+}
+
+/* LOADV must fill the vector file.  The old code wrote into the scalar
+ * file via wr_s(dst * BV_VEC_LANES + li), clobbering S0-S15. */
+static const char loadv_src[] =
+    ".kernel loadv\n"
+    "LOADV V0, S16, 0\n"
+    "EXIT\n"
+    ".end\n";
+
+static void test_bvrt_loadv_vector_file(void)
+{
+    uint64_t insns[64];
+    struct bvbc_image img;
+    memset(&img, 0, sizeof(img));
+    img.insns = insns;
+    struct bradc_error e;
+    CHECK(bradc_assemble(loadv_src, &img, &e) == 0);
+
+    bvrt_device *dev = bvrt_create(4096);
+    CHECK(dev);
+    CHECK(bvrt_load(dev, &img) == 0);
+    memset(TEST_MEM(dev), 0, 4096);
+    for (int i = 0; i < BV_VEC_LANES; i++) {
+        uint32_t v = 0x1000u + (uint32_t)i;
+        memcpy(TEST_MEM(dev) + (size_t)i * 4, &v, 4);
+    }
+    uint32_t args[1] = { 0 };
+    CHECK(bvrt_launch(dev, "loadv", args, 1) == 0);
+
+    /* sentinel in a scalar the old LOADV would overwrite with word 1 */
+    bvrt_warp(dev)->s[0][1] = 0xDEADBEEFu;
+    CHECK(bvrt_run(dev, 1000) == BV_HALT);
+
+    struct bvrt_warp *w = bvrt_warp(dev);
+    for (int i = 0; i < BV_VEC_LANES; i++)
+        CHECK(w->v[0][0][i] == 0x1000u + (uint32_t)i);
+    CHECK(w->s[0][1] == 0xDEADBEEFu);
+
+    bvrt_destroy(dev);
+    printf("  BVRT LOADV writes the vector file ok\n");
+}
+
 int main(void)
 {
     test_assemble_vector();
     test_bvbc_roundtrip();
     test_bvrt_saxpy();
+    test_bvrt_negative_address_traps();
+    test_bvrt_loadv_vector_file();
     test_bradgdb();
     test_bradtimeline();
     printf("BradVector tests passed\n");
