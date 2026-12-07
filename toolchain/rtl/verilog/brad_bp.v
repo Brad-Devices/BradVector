@@ -62,7 +62,7 @@ module brad_bp #(
     // Indexed by: pred_pc[log2(BTB_SIZE)-1:2] XOR (ghist)
     localparam CNTR_TABLE_SIZE = 256;  // 256 entries for counters
     reg  [1:0] cntr_table [0:CNTR_TABLE_SIZE-1];
-    reg  [7:0] upd_cntr_idx;  // index for counter update
+    wire [7:0] upd_cntr_idx = update_pc[9:2] ^ ghist[7:0];
 
     // Global history shift register
     reg  [GHIST_BITS-1:0] ghist;
@@ -142,10 +142,12 @@ module brad_bp #(
             btb_target[upd_btb_idx]  <= update_target;
             btb_valid[upd_btb_idx]   <= 1'b1;
 
-            // Update 2-bit saturating counter if type 2
+            // Update 2-bit saturating counter if type 2.  A resolved
+            // misprediction forces the counter to its strong state.
             if (BP_TYPE == 2) begin
-                upd_cntr_idx = update_pc[9:2] ^ ghist[7:0];
-                case (cntr_table[upd_cntr_idx])
+                if (resolve_mispredict) begin
+                    cntr_table[upd_cntr_idx] <= update_taken ? 2'b11 : 2'b00;
+                end else case (cntr_table[upd_cntr_idx])
                     2'b00: cntr_table[upd_cntr_idx] <= update_taken ? 2'b01 : 2'b00;
                     2'b01: cntr_table[upd_cntr_idx] <= update_taken ? 2'b10 : 2'b00;
                     2'b10: cntr_table[upd_cntr_idx] <= update_taken ? 2'b11 : 2'b01;

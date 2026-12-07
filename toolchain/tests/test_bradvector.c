@@ -550,6 +550,49 @@ static void test_bvbc_alignment(void)
     printf("  BVBC instruction stream is 8-byte aligned ok\n");
 }
 
+/* ATOMIC_ADD and RAND must assemble: the header declares them and BVRT
+ * implements both, but the opcode table used to reject them. */
+static const char atomic_src[] =
+    ".kernel atomic\n"
+    "ATOMIC_ADD S4, S17, S18, 0\n"
+    "RAND S5\n"
+    "EXIT\n"
+    ".end\n";
+
+static void test_atomic_and_rand(void)
+{
+    uint64_t insns[64];
+    struct bvbc_image img;
+    memset(&img, 0, sizeof(img));
+    img.insns = insns;
+    struct bradc_error e;
+    memset(&e, 0, sizeof(e));
+    CHECK(bradc_assemble(atomic_src, &img, &e) == 0);
+
+    struct bv_insn a0 = bv_decode(img.insns[0]);
+    CHECK(a0.op == BV_OP_ATOMIC_ADD);
+    CHECK(a0.dst == 4 && a0.src1 == 17 && a0.src2 == 18 && a0.imm == 0);
+    struct bv_insn a1 = bv_decode(img.insns[1]);
+    CHECK(a1.op == BV_OP_RAND && a1.dst == 5);
+
+    bvrt_device *dev = bvrt_create(4096);
+    CHECK(dev);
+    CHECK(bvrt_load(dev, &img) == 0);
+    memset(TEST_MEM(dev), 0, 4096);
+    uint32_t base = 64, ten = 10;
+    memcpy(TEST_MEM(dev) + base, &ten, 4);
+    uint32_t args[3] = { 0, base, 5 };
+    CHECK(bvrt_launch(dev, "atomic", args, 3) == 0);
+    CHECK(bvrt_run(dev, 1000) == BV_HALT);
+
+    uint32_t got;
+    memcpy(&got, TEST_MEM(dev) + base, 4);
+    CHECK(got == 10 + BV_WARP_SIZE * 5);
+    CHECK(bvrt_warp(dev)->s[0][4] == 10);
+    bvrt_destroy(dev);
+    printf("  BVRT ATOMIC_ADD and RAND ok\n");
+}
+
 int main(void)
 {
     test_assemble_vector();
@@ -559,6 +602,7 @@ int main(void)
     test_bvrt_negative_address_traps();
     test_bvrt_loadv_vector_file();
     test_cmp_conditions();
+    test_atomic_and_rand();
     test_bitexact_and_select();
     test_precision_conversions();
     test_bradgdb();

@@ -37,6 +37,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* 512 KiB instruction buffer -- file scope, not a threaded stack. */
+static uint64_t insn_buf[BVBC_MAX_INSN];
+
 /* Version is supplied by the build system from project(... VERSION ...).
    The fallback only applies to a build that bypassed CMake. */
 #ifndef BRADDEV_VERSION
@@ -595,7 +598,6 @@ static int cmd_test(void)
         ".end\n";
     struct bradc_error err;
     memset(&err, 0, sizeof(err));
-    uint64_t insn_buf[BVBC_MAX_INSN];
     struct bvbc_image img;
     memset(&img, 0, sizeof(img));
     img.insns = insn_buf;
@@ -628,9 +630,6 @@ static int cmd_test(void)
     printf(fails ? "\n  %d check(s) FAILED\n" : "\n  all checks PASSED\n", fails);
     return fails ? 1 : 0;
 }
-
-/* 512 KiB instruction buffer -- file scope, not a threaded stack. */
-static uint64_t insn_buf[BVBC_MAX_INSN];
 
 int main(int argc, char **argv)
 {

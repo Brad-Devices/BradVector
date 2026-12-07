@@ -134,7 +134,9 @@ struct bradlib_session *bradlib_create(struct bradlib_program *p,
         free(s);
         return NULL;
     }
-    s->mem_bytes = (mem_bytes < BVRT_MAX_MEM) ? mem_bytes : BVRT_MAX_MEM;
+    /* Match bvrt_create's clamping (0 -> 1, over-max -> BVRT_MAX_MEM). */
+    s->mem_bytes = mem_bytes == 0 ? 1 :
+                   (mem_bytes > BVRT_MAX_MEM ? BVRT_MAX_MEM : mem_bytes);
     if (bvrt_load(s->dev, &p->img) != 0) {
         bvrt_destroy(s->dev);
         free(s);

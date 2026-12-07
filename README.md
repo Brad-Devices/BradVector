@@ -76,7 +76,7 @@ toolchain/
   include/brad/             public headers (bradlib, bradsense, spmp, fabric, ...)
   braddev/                  the one-binary dev CLI: cvt / run / dbg / timeline / test
   bradvector/               the assembler (bradc) and the BVRT runtime
-  asm/ drivers/             assembler and reference driver implementations
+  drivers/                  reference driver implementations
                             (Brad-CVT is not present in this public repo)
   bvlibs/                   BVML / BVN / BVComm reference libraries and kernels
   tests/                    the ctest suite — run `ctest --test-dir build -N`

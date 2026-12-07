@@ -166,7 +166,7 @@ static int run_gdb(void)
 
     prep_mem(dev);
     uint32_t args[3] = { 0, 4u * BV_WARP_SIZE, 4u };
-    bvrt_launch(dev, "saxpy", args, 3);
+    if (bvrt_launch(dev, "saxpy", args, 3) != 0) { bvrt_destroy(dev); op("bradgdb: no kernel\n"); return -1; }
 
     op("break 4 set (IMUL S4, S3, S18)\n");
     for (int i = 0; i < 64; i++) {
@@ -177,6 +177,11 @@ static int run_gdb(void)
     }
 
     struct bvrt_warp *wp = bvrt_warp(dev);
+    if (!wp || wp->pc >= g_img.ninsn) {
+        op("bradgdb: PC out of range before breakpoint\n");
+        bvrt_destroy(dev);
+        return -1;
+    }
     struct bv_insn hi = bv_decode(g_img.insns[wp->pc]);
     op("halt @ PC=%u (%s S4, S3, S18)\n", wp->pc, bv_opcode_name(hi.op));
     op("regs: PC=%u S3=%u S18=%u\n", wp->pc, wp->s[0][3], wp->s[0][18]);
@@ -253,14 +258,19 @@ uint32_t brad_wasm_compile(uint32_t src_ptr, uint32_t src_len)
     struct bradc_error err;
     memset(&err, 0, sizeof(err));
 
+    /* Tear down anything built from the arena before recompiling. */
+    if (g_sess) { bradlib_destroy(g_sess); g_sess = NULL; }
+    if (g_prog) { bradlib_free_program(g_prog); g_prog = NULL; }
+    g_bvml = NULL;
+    g_bvn = NULL;
+    wasm_reset_arena();
+
     struct bradlib_program *np = bradlib_compile(g_src, &err);
     if (!np) {
         g_err_line = err.line;
         snprintf(g_err_buf, sizeof(g_err_buf), "%s", err.msg);
         return 0;
     }
-    if (g_prog)
-        bradlib_free_program(g_prog);
     g_prog = np;
     g_err_line = 0;
     g_err_buf[0] = 0;

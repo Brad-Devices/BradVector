@@ -300,8 +300,9 @@ static const struct opentry optab[] = {
     {"BR", BV_OP_BR}, {"BR_COND", BV_OP_BR_COND}, {"CALL", BV_OP_CALL},
     {"RET", BV_OP_RET}, {"BAR", BV_OP_BAR}, {"EXIT", BV_OP_EXIT},
     {"TRAP", BV_OP_TRAP},
+    {"ATOMIC_ADD", BV_OP_ATOMIC_ADD},
     {"LANE_ID", BV_OP_LANE_ID}, {"WARP_SZ", BV_OP_WARP_SZ},
-    {"CLOCK", BV_OP_CLOCK},
+    {"CLOCK", BV_OP_CLOCK}, {"RAND", BV_OP_RAND},
 };
 
 static uint8_t op_of(const char *name)
@@ -498,7 +499,7 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
 
             /* special one-operand */
             if (op == BV_OP_LANE_ID || op == BV_OP_WARP_SZ ||
-                op == BV_OP_CLOCK) {
+                op == BV_OP_CLOCK || op == BV_OP_RAND) {
                 struct operand d;
                 int dline = lx.line;
                 if (parse_operand(&lx, &d, &dline) < 0 || d.cls != OC_S) {
@@ -518,7 +519,8 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
             }
 
             int isvec = (op >= BV_OP_VADD && op <= BV_OP_VREDUCE);
-            int ismem = (op >= BV_OP_LOAD && op <= BV_OP_STOREV);
+            int ismem = (op >= BV_OP_LOAD && op <= BV_OP_STOREV) ||
+                        (op == BV_OP_ATOMIC_ADD);
             int is1op = (op == BV_OP_ABS || op == BV_OP_NEG ||
                          op == BV_OP_NOT || op == BV_OP_POPC ||
                          op == BV_OP_CLZ || op == BV_OP_SQRT ||
@@ -599,6 +601,35 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
                dst field = value (store) or destination (load);
                src1 field = base address. */
             if (ismem) {
+                if (op == BV_OP_ATOMIC_ADD) {
+                    /* ATOMIC_ADD Sd_old, Sbase, Sval, off */
+                    if (d.cls != OC_S || a1.cls != OC_S) {
+                        b_err(err, lx.line, "ATOMIC_ADD operands must be S#");
+                        return -1;
+                    }
+                    struct operand val;
+                    int valline = lx.line;
+                    memset(&val, 0, sizeof(val));
+                    next_src(&lx);
+                    if (parse_operand(&lx, &val, &valline) < 0 ||
+                        !val.is_reg || val.cls != OC_S) {
+                        b_err(err, lx.line, "ATOMIC_ADD value must be S#");
+                        return -1;
+                    }
+                    next_src(&lx);
+                    if (lx.t.kind != T_NUM) {
+                        b_err(err, lx.line, "ATOMIC_ADD needs offset");
+                        return -1;
+                    }
+                    if (b_emit(&a, BVEN(op, pred, (uint8_t)d.num,
+                                        (uint8_t)a1.num,
+                                        (uint8_t)val.num,
+                                        (int8_t)lx.t.ival, 0, 0),
+                               err, lx.line))
+                        return -1;
+                    skip_line(&lx);
+                    break;
+                }
                 int is_store = (op == BV_OP_STORE || op == BV_OP_STOREV);
                 /* base is stored in the SRC1 field; for stores that is the
                    first operand, for loads the second. */

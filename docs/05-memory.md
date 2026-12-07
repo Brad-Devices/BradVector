@@ -124,7 +124,7 @@ Atomics serialize at the SPMP controller and cost 16–64 cycles. They are the s
 
 - **Texture tiling modes** reduce DRAM row switching for 2D locality. The tiler swizzles addresses so that neighboring texels land in the same DRAM row.
 - **Render target compression** stores color/depth in a compressed on-package form, expanding transparently on read.
-- **BRAD_TEX** (`0x30`) is the BradCompress texture profile — the highest-ratio format, variable block size.
+- **BRAD_TEX** (format ID `0x30`, unrelated to the `LOAD` opcode `0x30`) is the BradCompress texture profile — the highest-ratio format, variable block size.
 
 ## Texture formats
 

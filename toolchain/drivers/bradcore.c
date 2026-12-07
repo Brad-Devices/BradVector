@@ -318,7 +318,10 @@ struct cluster_state {
 static struct {
     enum brad_core_sku sku;
     int initialized;
-    struct core_state cores[BRAD_CORE_MAX_CLUSTERS][BRAD_CORE_PHX_PER_CLUSTER];
+    /* Sized for Phoenix + Falcon cores: the query APIs index up to
+     * PHX_PER_CLUSTER + FAL_PER_CLUSTER - 1. */
+    struct core_state cores[BRAD_CORE_MAX_CLUSTERS]
+                          [BRAD_CORE_PHX_PER_CLUSTER + BRAD_CORE_FAL_PER_CLUSTER];
     struct cluster_state clusters[BRAD_CORE_MAX_CLUSTERS];
     unsigned active_clusters;
     unsigned freq_current;

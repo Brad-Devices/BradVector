@@ -114,7 +114,7 @@ int main(int argc, char **argv)
     fwrite(buf, 1, nbytes, f);
     fclose(f);
 
-    printf("bradc: assembled %d instruction(s), %zu byte(s) -> %s\n",
+    printf("bradc: assembled %u instruction(s), %zu byte(s) -> %s\n",
            img.ninsn, nbytes, out);
 
     if (disasm) {

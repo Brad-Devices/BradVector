@@ -51,9 +51,16 @@ static uint8_t *fabric_translate(unsigned node, uint64_t addr);
 static int region_valid(unsigned node, uint64_t addr, size_t len)
 {
     const struct fabric_node *n = &fabric_state.nodes[node];
+    if (n->info.address_limit < n->info.address_base)
+        return 0;
     if (addr < n->info.address_base)
         return 0;
-    if (addr + len > n->info.address_limit + 1)
+    /* Offset form: no addr+len or limit+1 overflow. */
+    uint64_t off = addr - n->info.address_base;
+    uint64_t span = n->info.address_limit - n->info.address_base;
+    if (off > span)
+        return 0;
+    if (len && (uint64_t)(len - 1) > span - off)
         return 0;
     return 1;
 }
@@ -94,6 +101,9 @@ int fabric_bind_memory(unsigned node, void *mem, size_t len)
     if (!fabric_state.initialized)
         return -ENODEV;
     if (!node_valid(node) || !mem || len == 0)
+        return -EINVAL;
+    if (fabric_state.nodes[node].info.address_limit <
+            fabric_state.nodes[node].info.address_base)
         return -EINVAL;
     if (len > fabric_state.nodes[node].info.address_limit -
              fabric_state.nodes[node].info.address_base + 1)
