@@ -286,6 +286,8 @@ static const struct opentry optab[] = {
     {"CLZ", BV_OP_CLZ}, {"SHL", BV_OP_SHL}, {"SHR", BV_OP_SHR},
     {"AND", BV_OP_AND}, {"OR", BV_OP_OR}, {"XOR", BV_OP_XOR},
     {"NOT", BV_OP_NOT},
+    {"CVT_F16_F32", BV_OP_CVT_F16_F32}, {"CVT_F32_F16", BV_OP_CVT_F32_F16},
+    {"CVT_BF16_F32", BV_OP_CVT_BF16_F32}, {"CVT_F32_BF16", BV_OP_CVT_F32_BF16},
     {"VADD", BV_OP_VADD}, {"VMUL", BV_OP_VMUL}, {"VDOT", BV_OP_VDOT},
     {"VMAD", BV_OP_VMAD}, {"VBROADCAST", BV_OP_VBROADCAST},
     {"VREDUCE", BV_OP_VREDUCE},
@@ -304,6 +306,19 @@ static uint8_t op_of(const char *name)
         if (strcmp(name, optab[i].name) == 0)
             return optab[i].op;
     return 0xFF;
+}
+
+/* CMP condition suffix: CMP.EQ / .NE / .LT / .GT / .LE / .GE.
+ * The condition is a BV_CC_* code in FLAGS, separate from the PRED field. */
+static int cc_of(const char *s)
+{
+    if (strcmp(s, "EQ") == 0) return BV_CC_EQ;
+    if (strcmp(s, "NE") == 0) return BV_CC_NE;
+    if (strcmp(s, "LT") == 0) return BV_CC_LT;
+    if (strcmp(s, "GT") == 0) return BV_CC_GT;
+    if (strcmp(s, "LE") == 0) return BV_CC_LE;
+    if (strcmp(s, "GE") == 0) return BV_CC_GE;
+    return -1;
 }
 
 /* Parse `OP@P#` predication.  On entry lx->t is the mnemonic (first
@@ -446,6 +461,20 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
 
             uint8_t op = op_of(mn);
 
+            /* CMP.EQ, CMP.NE, ... : condition lives in FLAGS, not PRED. */
+            uint8_t cmp_cc = BV_CC_EQ;
+            if (op == BV_OP_CMP && lx.t.kind == T_DOT) {
+                lex_take(&lx);
+                if (lx.t.kind != T_ID ||
+                    (cmp_cc = (uint8_t)cc_of(lx.t.text)) == 0xFF) {
+                    b_err(err, lx.line, "unknown CMP condition");
+                    return -1;
+                }
+                lex_take(&lx);
+                if (lx.t.kind == T_AT && parse_pred(&lx, &pred, err))
+                    return -1;
+            }
+
             /* zero-operand control flow */
             if (op == BV_OP_RET || op == BV_OP_EXIT || op == BV_OP_BAR ||
                 op == BV_OP_TRAP) {
@@ -491,7 +520,8 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
                          op == BV_OP_CLZ || op == BV_OP_SQRT ||
                          op == BV_OP_RSQRT || op == BV_OP_RCP ||
                          op == BV_OP_SIN || op == BV_OP_COS ||
-                         op == BV_OP_EXP2 || op == BV_OP_LOG2);
+                         op == BV_OP_EXP2 || op == BV_OP_LOG2 ||
+                         (op >= BV_OP_CVT_F16_F32 && op <= BV_OP_CVT_F32_BF16));
 
             /* destinations: LOAD/ATOMIC dst in d; LOADV dst is V; STORE
                first operand is the S base (value comes second); CMP dst is P */
@@ -518,27 +548,39 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
                 return -1;
             }
 
-            /* CMP P#, S#, S#|imm */
+            /* CMP P#, S#, S#|imm -- FLAGS carries the BV_CC_* condition. */
             if (op == BV_OP_CMP) {
                 if (d.cls != OC_P) {
                     b_err(err, lx.line, "CMP destination must be P#");
                     return -1;
                 }
+                if (a1.cls != OC_S) {
+                    b_err(err, lx.line, "CMP source must be S#");
+                    return -1;
+                }
+                uint8_t src2 = 0;
+                uint8_t imm  = 0;
                 next_src(&lx);
-                struct operand b2;
-                int b2line = lx.line;
-                memset(&b2, 0, sizeof(b2));
-                if (lx.t.kind != T_NUM &&
-                    parse_operand(&lx, &b2, &b2line) < 0) {
-                    b_err(err, lx.line, "CMP source must be S#");
-                    return -1;
+                if (lx.t.kind == T_NUM) {
+                    if (lx.t.ival < -128 || lx.t.ival > 127) {
+                        b_err(err, lx.line, "CMP immediate out of range");
+                        return -1;
+                    }
+                    imm = (uint8_t)(int8_t)lx.t.ival;
+                } else {
+                    struct operand b2;
+                    int b2line = lx.line;
+                    memset(&b2, 0, sizeof(b2));
+                    if (parse_operand(&lx, &b2, &b2line) < 0 ||
+                        !b2.is_reg || b2.cls != OC_S) {
+                        b_err(err, lx.line, "CMP source must be S#");
+                        return -1;
+                    }
+                    src2 = (uint8_t)b2.num;
                 }
-                if (b2.is_reg && b2.cls != OC_S) {
-                    b_err(err, lx.line, "CMP source must be S#");
-                    return -1;
-                }
-                if (b_emit(&a, BVEN(op, pred, (uint8_t)d.num, (uint8_t)a1.num,
-                                    (uint8_t)b2.num, 0, 0, 0), err, lx.line))
+                if (b_emit(&a, BVEN(op, pred, (uint8_t)d.num,
+                                    (uint8_t)a1.num, src2, imm,
+                                    cmp_cc, 0), err, lx.line))
                     return -1;
                 skip_line(&lx);
                 break;
@@ -584,11 +626,16 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
                 break;
             }
 
-            /* MOV Sd, Ssrc  ->  ADDi Sd, Ssrc, 0 */
+            /* MOV Sd, Ssrc  ->  OR Sd, Ssrc, S0
+             *
+             * MOV must be a bit copy.  ADDi with a zero immediate is a
+             * float add: it canonicalises -0.0 to +0.0 and may quiet a
+             * NaN.  OR with the hardwired zero register is exact for
+             * every 32-bit pattern. */
             if (strcmp(mn, "MOV") == 0) {
                 next_src(&lx);
-                if (b_emit(&a, BVEN(BV_OP_ADDi, pred, (uint8_t)d.num,
-                                    (uint8_t)a1.num, 0, 0, 0, 0),
+                if (b_emit(&a, BVEN(BV_OP_OR, pred, (uint8_t)d.num,
+                                    (uint8_t)a1.num, BV_S_ZERO, 0, 0, 0),
                            err, lx.line))
                     return -1;
                 skip_line(&lx);
@@ -614,6 +661,38 @@ int bradc_assemble(const char *source, struct bvbc_image *img,
             if (is1op) {
                 if (b_emit(&a, BVEN(op, pred, (uint8_t)d.num, (uint8_t)a1.num,
                                     0, 0, 0, 0), err, lx.line))
+                    return -1;
+                skip_line(&lx);
+                break;
+            }
+
+            /* SEL Sd, Sa, Sb, P#  ->  FLAGS names the select predicate.
+             * The condition is a separate operand from the execution
+             * predicate: dst = P# ? Sa : Sb.  Without it SEL has no way
+             * to name its condition, which is why the old form could
+             * never select src1. */
+            if (op == BV_OP_SEL) {
+                if (a1.cls != OC_S) {
+                    b_err(err, lx.line, "SEL first source must be S#");
+                    return -1;
+                }
+                next_src(&lx);
+                if (parse_operand(&lx, &a2, &dline) < 0 || a2.cls != OC_S) {
+                    b_err(err, lx.line, "SEL second source must be S#");
+                    return -1;
+                }
+                next_src(&lx);
+                struct operand p3;
+                int p3line = lx.line;
+                memset(&p3, 0, sizeof(p3));
+                if (parse_operand(&lx, &p3, &p3line) < 0 || p3.cls != OC_P) {
+                    b_err(err, lx.line, "SEL needs a condition predicate P#");
+                    return -1;
+                }
+                if (b_emit(&a, BVEN(op, pred, (uint8_t)d.num, (uint8_t)a1.num,
+                                    (uint8_t)a2.num, 0,
+                                    (uint8_t)(p3.num + 1), 0),
+                           err, lx.line))
                     return -1;
                 skip_line(&lx);
                 break;

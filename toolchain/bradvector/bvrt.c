@@ -28,6 +28,80 @@ struct bvrt_device {
 static uint32_t f_to_u(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static float    u_to_f(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 
+/* ─── Precision conversion helpers ───
+ * Bit patterns travel in S registers; f16/bf16 occupy the low 16 bits.
+ * Every narrowing conversion is round-to-nearest-even.  These are reference
+ * semantics for the interpreter, not a claim about an RTL implementation.
+ */
+static uint32_t rne_shift(uint32_t v, unsigned shift)
+{
+    if (!shift)
+        return v;
+    uint32_t half = 1u << (shift - 1);
+    uint32_t dropped = v & ((half << 1) - 1u);
+    uint32_t q = v >> shift;
+    if (dropped > half || (dropped == half && (q & 1u)))
+        q++;
+    return q;
+}
+
+static uint32_t f32_to_f16_bits(uint32_t b)
+{
+    uint32_t sign = (b >> 16) & 0x8000u;
+    uint32_t exp = (b >> 23) & 0xFFu;
+    uint32_t frac = b & 0x7FFFFFu;
+    if (exp == 0xFFu)
+        return sign | 0x7C00u | (frac ? 0x200u : 0u);
+    if (exp == 0)          /* f32 subnormal is below f16's smallest subnormal */
+        return sign;
+    int e = (int)exp - 127;
+    if (e > 15)
+        return sign | 0x7C00u;
+    uint32_t sig = 0x800000u | frac;
+    if (e >= -14) {
+        uint32_t m = rne_shift(frac, 13);
+        if (m == 0x400u) { m = 0; e++; }
+        if (e > 15)
+            return sign | 0x7C00u;
+        return sign | ((uint32_t)(e + 15) << 10) | m;
+    }
+    if (e >= -24) {
+        uint32_t m = rne_shift(sig, (unsigned)(-e - 1));
+        if (m >= 0x400u)
+            return sign | 0x0400u;   /* rounded up to smallest normal */
+        return sign | m;
+    }
+    return sign;
+}
+
+static uint32_t f16_to_f32_bits(uint32_t h)
+{
+    uint32_t sign = (h & 0x8000u) << 16;
+    uint32_t exp = (h >> 10) & 0x1Fu;
+    uint32_t frac = h & 0x3FFu;
+    if (exp == 0x1Fu)
+        return sign | 0x7F800000u | (frac ? 0x400000u : 0u);
+    if (exp)
+        return sign | ((exp + 112u) << 23) | (frac << 13);
+    if (!frac)
+        return sign;
+    unsigned k = 0;
+    for (uint32_t m = frac; m >>= 1; k++)
+        ;
+    return sign | ((k + 103u) << 23) | ((frac << (23u - k)) & 0x7FFFFFu);
+}
+
+static uint32_t f32_to_bf16_bits(uint32_t b)
+{
+    uint32_t exp = (b >> 23) & 0xFFu;
+    uint32_t frac = b & 0x7FFFFFu;
+    if (exp == 0xFFu && frac)       /* quiet NaN, keep it a NaN */
+        return (b >> 16) | 0x0040u;
+    return (b + 0x7FFFu + ((b >> 16) & 1u)) >> 16;
+}
+
+static uint32_t bf16_to_f32_bits(uint32_t b) { return b << 16; }
+
 static inline int lane_active(const struct bvrt_warp *w, int lane)
 {
     return (w->active >> lane) & 1u;
@@ -158,6 +232,27 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
             if (lane_active(w, l) && pred_ok(dev, l, in.pred))
                 wr_s(dev, l, in.dst, f_to_u(log2f(u_to_f(w->s[l][in.src1]))));
         break;
+    /* ── Precision conversion ── */
+    case BV_OP_CVT_F32_F16:
+        for (int l = 0; l < BV_WARP_SIZE; l++)
+            if (lane_active(w, l) && pred_ok(dev, l, in.pred))
+                wr_s(dev, l, in.dst, f32_to_f16_bits(w->s[l][in.src1]));
+        break;
+    case BV_OP_CVT_F16_F32:
+        for (int l = 0; l < BV_WARP_SIZE; l++)
+            if (lane_active(w, l) && pred_ok(dev, l, in.pred))
+                wr_s(dev, l, in.dst, f16_to_f32_bits(w->s[l][in.src1]));
+        break;
+    case BV_OP_CVT_F32_BF16:
+        for (int l = 0; l < BV_WARP_SIZE; l++)
+            if (lane_active(w, l) && pred_ok(dev, l, in.pred))
+                wr_s(dev, l, in.dst, f32_to_bf16_bits(w->s[l][in.src1]));
+        break;
+    case BV_OP_CVT_BF16_F32:
+        for (int l = 0; l < BV_WARP_SIZE; l++)
+            if (lane_active(w, l) && pred_ok(dev, l, in.pred))
+                wr_s(dev, l, in.dst, bf16_to_f32_bits(w->s[l][in.src1]));
+        break;
     case BV_OP_MIN:
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
@@ -184,10 +279,13 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
             if (lane_active(w, l) && pred_ok(dev, l, in.pred))
                 wr_s(dev, l, in.dst, f_to_u(-u_to_f(w->s[l][in.src1])));
         break;
-    case BV_OP_SEL:   /* dst = pred ? src1 : src2 */
+    case BV_OP_SEL:   /* dst = FLAGS-predicate ? src1 : src2 */
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
-                int c = (in.pred != 0) && (w->p[l][in.pred - 1] != 0);
+                /* FLAGS names the select condition; PRED still gates the
+                 * write.  Using PRED for both made SEL a no-op selector. */
+                int c = (in.flags != 0) &&
+                        (w->p[l][in.flags - 1] != 0);
                 wr_s(dev, l, in.dst, c ? w->s[l][in.src1] : w->s[l][in.src2]);
             }
         break;
@@ -195,7 +293,10 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
         for (int l = 0; l < BV_WARP_SIZE; l++)
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
                 uint32_t a = w->s[l][in.src1];
-                uint32_t b = w->s[l][in.src2];
+                /* A non-zero IMM is a signed 8-bit compare operand;
+                 * IMM=0 means compare against SRC2 (S0 reads as zero). */
+                uint32_t b = in.imm ? (uint32_t)(int32_t)in.imm
+                                    : w->s[l][in.src2];
                 int r;
                 switch (in.flags) {
                     case BV_CC_EQ: r = (a == b); break;
@@ -203,7 +304,8 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
                     case BV_CC_LT: r = (a <  b); break;
                     case BV_CC_GT: r = (a >  b); break;
                     case BV_CC_LE: r = (a <= b); break;
-                    default:       r = (a >= b); break;
+                    case BV_CC_GE: r = (a >= b); break;
+                    default: return bvrt_trap(dev, w, "bad CMP condition");
                 }
                 w->p[l][in.dst] = r ? 1u : 0u;
             }

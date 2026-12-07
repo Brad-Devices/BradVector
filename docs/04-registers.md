@@ -9,11 +9,12 @@ BradVector has three register files per shader core: scalar, vector, and predica
 | Register | Special purpose |
 |---|---|
 | S0 | zero — reads as 0, writes discarded |
-| S1–S15 | thread ID, block ID, cluster ID (read-only) |
+| S1–S3 | thread/block/cluster ID, seeded by BVRT launch (writable in the reference model) |
+| S4–S15 | general purpose (reserved in the intended silicon contract) |
 | S16–S31 | kernel arguments |
 | S32–S255 | general purpose |
 
-The special-purpose block (S1–S15) lets a kernel discover exactly where it runs — the SIMT equivalent of `CORE_ID` / `CLUSTER_ID` on the CPU side.
+S1–S3 let a kernel discover where it runs — the SIMT equivalent of `CORE_ID` / `CLUSTER_ID` on the CPU side. They are seeded by the runtime and may be reused as scratch in the reference model; making them truly read-only is a silicon-side contract.
 
 ## Vector registers — V0–V63
 

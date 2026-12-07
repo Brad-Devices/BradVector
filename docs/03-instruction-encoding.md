@@ -43,7 +43,7 @@ Opcode groups (full tables in the [ISA reference](../isa/BRADVECTOR_ISA.md)):
 
 ## Predication
 
-Every instruction carries a `PRED` field. When a predicate is active, the instruction executes only for lanes/threads where the predicate condition holds — otherwise the destination is left unchanged. Predicate conditions are selected with the `Px.<cond>` form:
+Every instruction carries a `PRED` field. When a predicate is active, the instruction executes only for lanes/threads where the predicate is true — otherwise the destination is left unchanged. `bradc` spells this `OP@P#`; the `Px.<cond>` forms below are the intended silicon contract, not decoded by the reference assembler/runtime:
 
 | Condition | Meaning |
 |---|---|
@@ -57,15 +57,17 @@ Predicated execution is how per-thread control flow inside a warp is expressed w
 
 ## Flags
 
-The `FLAGS` field (bits 15:8) controls per-instruction numeric behavior:
+`FLAGS` (bits 15:8) is instruction-specific. BVRT and `bradc` use it for two
+opcodes; the saturation/rounding/IEEE meanings remain a design intent:
 
-| Flag | Effect |
-|---|---|
-| saturation | clamp result to [0, 1] (graphics) |
-| rounding mode | round-to-nearest / toward-zero / etc. |
-| IEEE mode | strict vs. fast-math IEEE-754 behavior |
+| Opcode | Encoding | Effect in the reference toolchain |
+|---|---|---|
+| `CMP` | `BV_CC_EQ/NE/LT/GT/LE/GE` | selects the comparison; `CMP.EQ` etc. assemble from the mnemonic suffix |
+| `SEL` | select predicate + 1 (0 = SRC2) | `SEL Sd, Sa, Sb, P#` selects `P# ? Sa : Sb`, independent of `PRED` |
+| other opcodes | saturation / rounding / IEEE | reserved in BVRT; not decoded |
 
-Saturation is common in the render path (color math); IEEE mode is common in the compute path (numerics).
+`CMP` also accepts a signed 8-bit immediate: non-zero `IMM` is the compare
+operand, `IMM=0` compares against `SRC2` (S0 reads as zero).
 
 ## Modifiers
 

@@ -43,12 +43,12 @@ Bit:  63  56  55  48  47  40  39  32  31  24  23  16  15   8   7   0
 | Field | Bits | Description |
 |-------|------|-------------|
 | OP | 63:56 | Opcode (256 possible) |
-| PRED | 55:48 | Predicate register + condition |
+| PRED | 55:48 | Predicate register selector (1–15; 0 = unpredicated). Assembler form `OP@P#` |
 | DST | 47:40 | Destination register |
 | SRC1 | 39:32 | Source register 1 |
 | SRC2 | 31:24 | Source register 2 |
 | IMM/EXTRA | 23:16 | Immediate data or extended op |
-| FLAGS | 15:8 | Saturation, rounding, IEEE flags |
+| FLAGS | 15:8 | Instruction-specific: CMP stores the comparison code (`BV_CC_*`); SEL stores the select-predicate number + 1 (0 selects SRC2); otherwise saturation/rounding/IEEE flags |
 | MOD | 7:0 | Modifier (negate, abs, broadcast) |
 
 ---
@@ -63,7 +63,7 @@ Bit:  63  56  55  48  47  40  39  32  31  24  23  16  15   8   7   0
 | `0x01` | `ADDi` | Add with immediate | 4 cycles |
 | `0x02` | `SUB` | Subtract | 4 cycles |
 | `0x03` | `MUL` | Multiply | 4 cycles |
-| `0x04` | `MAD` | Fused multiply-add `dst = a*b + c` | 4 cycles |
+| `0x04` | `MAD` | Fused multiply-add `dst = a*b + old_dst` (destination is the addend) | 4 cycles |
 | `0x05` | `DIV` | Divide (IEEE-754) | 16 cycles |
 | `0x06` | `SQRT` | Square root | 16 cycles |
 | `0x07` | `RSQRT` | Reciprocal square root | 8 cycles |
@@ -71,8 +71,8 @@ Bit:  63  56  55  48  47  40  39  32  31  24  23  16  15   8   7   0
 | `0x09` | `MAX` | Maximum | 4 cycles |
 | `0x0A` | `ABS` | Absolute value | 2 cycles |
 | `0x0B` | `NEG` | Negate | 2 cycles |
-| `0x0C` | `CMP` | Compare (set predicate) | 4 cycles |
-| `0x0D` | `SEL` | Select (predicated move) | 4 cycles |
+| `0x0C` | `CMP` | Compare `SRC1` with `SRC2` or the signed 8-bit `IMM`, writing the result to the destination predicate; the comparison is named in FLAGS (`BV_CC_*`). Assembler form `CMP.EQ` / `.NE` / `.LT` / `.GT` / `.LE` / `.GE` | 4 cycles |
+| `0x0D` | `SEL` | `dst = FLAGS-predicate ? SRC1 : SRC2`; the select condition is separate from the `PRED` execution mask. Assembler form `SEL Sd, Sa, Sb, P#` | 4 cycles |
 
 ### 3.2 Integer
 
@@ -182,6 +182,21 @@ Bit:  63  56  55  48  47  40  39  32  31  24  23  16  15   8   7   0
 | `0xF7` | `WARP_SZ` | Get warp size | 1 cycle |
 | `0xF8` | `CLOCK` | Read cycle counter | 1 cycle |
 
+### 3.9 Precision conversion
+
+Bit patterns travel in S registers; f16 and bf16 occupy the low 16 bits of
+the word. Narrowing is round-to-nearest-even. These opcodes are implemented
+in BVRT (`toolchain/bradvector/bvrt.c`) and the assembler
+(`toolchain/bradvector/bradc.c`); no RTL implements them yet, so the latency
+column is deliberately not a number.
+
+| Opcode | Mnemonic | Description | Latency |
+|--------|----------|-------------|---------|
+| `0x70` | `CVT_F16_F32` | Widen f16 bits to f32 bits | reference model |
+| `0x71` | `CVT_F32_F16` | Narrow f32 bits to f16 bits, RNE | reference model |
+| `0x72` | `CVT_BF16_F32` | Widen bf16 bits to f32 bits | reference model |
+| `0x73` | `CVT_F32_BF16` | Narrow f32 bits to bf16 bits, RNE | reference model |
+
 ---
 
 ## 4. Register File
@@ -193,18 +208,26 @@ Bit:  63  56  55  48  47  40  39  32  31  24  23  16  15   8   7   0
 | Register | Special Purpose |
 |----------|----------------|
 | S0 | Zero (reads as 0, writes discarded) |
-| S1–S15 | Thread ID, block ID, cluster ID (read-only) |
+| S1–S3 | Thread/block/cluster ID — seeded by `bvrt_launch`; writable in the reference model, read-only is the intended silicon contract |
+| S4–S15 | General purpose (reserved in the intended silicon contract) |
 | S16–S31 | Kernel arguments |
 | S32–S255 | General purpose |
 
 ### 4.2 Vector Registers (V0–V63)
 
-64 × 512-bit registers (16 × 32-bit lanes).
+64 × 512-bit registers (16 × 32-bit lanes, 32 × 16-bit, 64 × 8-bit, 8 × 64-bit).
 
 | Register | Special Purpose |
 |----------|----------------|
 | V0 | Zero vector |
 | V1–V63 | General purpose |
+
+> **Implementation note — no RTL implements this register file yet.** The
+> `bradvector_core` files in this repository are prototypes of an earlier
+> encoding: 5-bit register fields against this ISA's 8-bit fields, 32 vector
+> registers of 256 bits, 8 lanes. They cannot read the format in section 2 or
+> address V32–V63 / S32–S255. The copy under `toolchain/rtl/` still fails to
+> elaborate and is queued for repair.
 
 ### 4.3 Predicate Registers (P0–P15)
 
@@ -220,6 +243,12 @@ Bit:  63  56  55  48  47  40  39  32  31  24  23  16  15   8   7   0
 | `Px.LT` | Less than |
 | `Px.EQ` | Equal |
 | `Px.NE` | Not equal |
+
+The reference toolchain implements plain boolean predicates (`CMP` writes
+P0–P15; `PRED` gates writes). The `Px.<cond>` forms above describe the
+intended silicon contract; `bradc` and BVRT do not decode a condition suffix
+on `PRED`. `CMP.EQ` and friends are a different thing: they select the
+comparison and are carried in `FLAGS`.
 
 ---
 

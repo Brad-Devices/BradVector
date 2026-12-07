@@ -47,6 +47,10 @@
  *
  *  63–56  55–48  47–40  39–32  31–24  23–16  15–8   7–0
  *   OP     PRED   DST    SRC1   SRC2   IMM    FLAGS  MOD
+ *
+ * FLAGS is instruction-specific.  CMP stores BV_CC_* (the comparison);
+ * SEL stores the select predicate number + 1 (0 selects src2), which is
+ * separate from PRED, the execution predicate.  Other opcodes leave it 0.
  */
 
 #define BV_OP_SHIFT             56
@@ -178,6 +182,12 @@ enum bv_opcode {
     BV_OP_EXIT     = 0x46,
     BV_OP_TRAP     = 0x47,
 
+    /* Precision conversion (bit-exact reference semantics) */
+    BV_OP_CVT_F16_F32 = 0x70,
+    BV_OP_CVT_F32_F16 = 0x71,
+    BV_OP_CVT_BF16_F32 = 0x72,
+    BV_OP_CVT_F32_BF16 = 0x73,
+
     /* Ray Tracing (BradRT) */
     BV_OP_RT_TRACE    = 0x50,
     BV_OP_RT_INTERSECT = 0x51,
@@ -271,6 +281,8 @@ static inline const char *bv_opcode_name(unsigned op)
         [BV_OP_NS_UPSAMPLE] = "NS_UPSAMPLE", [BV_OP_NS_ATTENTION] = "NS_ATTENTION",
         [BV_OP_NS_EXPERT_SELECT] = "NS_EXPERT_SELECT",
         [BV_OP_NS_MOE_FUSE] = "NS_MOE_FUSE",
+        [BV_OP_CVT_F16_F32] = "CVT_F16_F32", [BV_OP_CVT_F32_F16] = "CVT_F32_F16",
+        [BV_OP_CVT_BF16_F32] = "CVT_BF16_F32", [BV_OP_CVT_F32_BF16] = "CVT_F32_BF16",
         [BV_OP_RCP] = "RCP", [BV_OP_SIN] = "SIN", [BV_OP_COS] = "COS",
         [BV_OP_EXP2] = "EXP2", [BV_OP_LOG2] = "LOG2",
         [BV_OP_RAND] = "RAND", [BV_OP_LANE_ID] = "LANE_ID",
