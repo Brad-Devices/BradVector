@@ -208,6 +208,10 @@ static int b_branch(struct bradc_asm *a, struct lexer *lx, uint8_t op,
 {
     int8_t off = 0;
     if (lx->t.kind == T_NUM) {
+        if (lx->t.ival < -128 || lx->t.ival > 127) {
+            b_err(err, lx->line, "branch out of range");
+            return -1;
+        }
         off = (int8_t)lx->t.ival;
     } else if (lx->t.kind == T_ID) {
         int si = b_find(a, lx->t.text);

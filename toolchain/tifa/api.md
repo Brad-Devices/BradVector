@@ -66,7 +66,11 @@ silicon spec calls the MoE spooler.
 Wraps the converters for tensors (lists of floats). `mode="dynamic"`
 uses tensor `abs-max` as the range (HB-AIM style, no calibration);
 
-`mode="static", scale=...` uses a supplied scale. `.quantize(f, dims)`.
+`mode="static", scale=...` uses a supplied scale.
+`.quantize(values) -> (encoded_ints, decoder, scale)` takes any iterable of
+floats; generators are materialized once so the dynamic-range pass and the
+encode pass both see every value. Returned `decoder` maps an encoded int back
+to a scaled-down float (multiply by `scale` for the original range).
 
 ## Digit formats
 
@@ -74,11 +78,15 @@ uses tensor `abs-max` as the range (HB-AIM style, no calibration);
 
 | dtype | bits | layout | notes |
 |-------|------|--------|-------|
-| `fp8` | 1+4+3 | E4M3FN | `0b0_1111_xxx` = NaN (`0x7F`), `0b0_1111_000` = +Inf |
-| `fp8_e5m2` | 1+5+2 | E5M2 | `0b0_11111_00` = +Inf, `0b0_11111_xx` xx>0 = NaN |
-| `fp4` | 1+2+1 | E2M1 | values ±{0, 0.5, 0.75, 1, 1.5, 2, 3} |
+| `fp8` | 1+4+3 | E4M3FN, bias 7 | exp `1111`: mant `000` = ±Inf (`0x78`/`0xF8`), mant > 0 = NaN (`0x7F`/`0xFF`); max finite 240 (`0x77`); subnormals `k·2^-9` |
+| `fp8_e5m2` | 1+5+2 | E5M2, bias 15 | exp `11111`: mant `00` = ±Inf (`0x7C`/`0xFC`), mant > 0 = NaN (`0x7F`/`0xFF`); max finite 57344 (`0x7B`); subnormals `k·2^-16` |
+| `fp4` | 1+2+1 | E2M1, bias 1 | values ±{0, 0.5, 0.75, 1, 1.5, 2, 3}; magnitude code `0b0111` (`0b1111` with sign) is **reserved** — no Inf/NaN, decoding raises `TifaError` |
 | `int4` | 1+3 | two's complement | range [−8, 7], zero included |
 | `int8` | 1+7 | two's complement | range [−128, 127] |
+
+Encoding is round-to-nearest-even. The Inf/NaN codes above are 8-bit values
+with the sign bit included; an earlier revision shifted `0x7F` by the
+mantissa width and emitted out-of-range codes such as `0x7F8`.
 
 ## Errors
 

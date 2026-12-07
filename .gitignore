@@ -41,3 +41,7 @@ elab.out
 .idea/
 *.swp
 .DS_Store
+
+# WASM build output
+*.wasm
+wasm.map

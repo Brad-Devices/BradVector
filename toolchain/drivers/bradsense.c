@@ -174,9 +174,9 @@ static void bradsense_front_free(void)
 int bradsense_init(enum bradsense_quality_mode quality,
                    enum bradsense_frame_gen fg)
 {
-    if (quality > BRADSENSE_NATIVE_AA)
+    if ((int)quality < 0 || quality > BRADSENSE_NATIVE_AA)
         return -EINVAL;
-    if (fg > BRADSENSE_FG_2X)
+    if ((int)fg < 0 || fg > BRADSENSE_FG_2X)
         return -EINVAL;
 
     bradsense_front_free();
@@ -579,7 +579,7 @@ int bradsense_query_expert(enum bradsense_object_class cls,
 {
     if (!bs_state.initialized)
         return -ENODEV;
-    if (cls > BRADSENSE_OBJ_LIQUID)
+    if ((int)cls < 0 || cls > BRADSENSE_OBJ_LIQUID)
         return -EINVAL;
     if (!net)
         return -EINVAL;

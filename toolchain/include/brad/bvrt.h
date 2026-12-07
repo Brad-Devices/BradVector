@@ -72,6 +72,9 @@ enum bv_status bvrt_step(bvrt_device *dev);
 struct bvbc_image *bvrt_image(bvrt_device *dev);
 struct bvrt_warp *bvrt_warp(bvrt_device *dev);
 
+/* Reason string for the last trap/OOB, or NULL if none. */
+const char *bvrt_trap_reason(bvrt_device *dev);
+
 /* Flat SPMP device memory access (host read/write).  Returns the base
  * pointer and its size; NULL when the device is invalid.  Data written
  * here is visible to kernel LOAD/STORE instructions. */

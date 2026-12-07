@@ -2,8 +2,8 @@
 
 A **loopback reference** implementation of the BMS developer API.
 Business intent and service architecture live in
-`Brad Software/OS/BMS_SPEC.md`; this directory makes the API **concrete
-and runnable**:
+`Brad Software/OS/BMS_SPEC.md` (internal Brad Devices monorepo, not this
+public repo); this directory makes the API **concrete and runnable**:
 
 | File | What it is |
 |------|-----------|
@@ -11,7 +11,7 @@ and runnable**:
 | `reference_server.py` | Python-stdlib reference server, no dependencies |
 
 ```sh
-python3 src/bms/reference_server.py        # http://127.0.0.1:8085/v1
+python3 toolchain/bms/reference_server.py  # http://127.0.0.1:8085/v1
 ```
 
 Verify:

@@ -13,7 +13,7 @@ The BradVector reference toolchain assembles, serializes, executes, debugs, and 
 | **BradTimeline** | `bradtimeline.c` / `bradtimeline.h` | per-instruction execution profiler |
 | **bradlib** | `bradlib.c` / `bradlib.h` | stable host-facing orchestration API |
 | **braddev** | `braddev.c` | reference developer CLI over the whole stack |
-| **WASM bridge** | `src/wasm/`, `site/js/bradvector.js` | browser build mirroring `bradlib.h` |
+| **WASM bridge** | `toolchain/wasm/` | browser build mirroring `bradlib.h`; the JS wrapper ships with the website, not this repo |
 
 The library set builds as the static library `brad-vector` (linking `brad-hw`); `braddev` links it and the reference drivers.
 
@@ -162,7 +162,9 @@ It holds up to 65,536 events; each carries the cumulative cycle, PC, opcode, and
 
 ## The browser build
 
-`site/js/bradvector.js` mirrors `bradlib.h` and drives `site/assets/bradvector.wasm`:
+The browser bridge mirrors `bradlib.h` and drives the WASM build produced by
+`toolchain/wasm/build.sh` (`bradvector.wasm`); the JS wrapper ships with the
+website, not this repo:
 
 ```javascript
 await BradVector.load();

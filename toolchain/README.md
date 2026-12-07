@@ -4,8 +4,11 @@ Reference C headers, driver stubs, and build infrastructure for the Brad Devices
 
 ## Directory Structure
 
+Partial view — the public repo's toolchain tree. Paths are relative to the
+repository root; `src/` and `site/` are not part of this repo.
+
 ```
-src/
+toolchain/
 ├── CMakeLists.txt              # Top-level build
 ├── README.md                   
 ├── include/
@@ -17,7 +20,7 @@ src/
 │       ├── bradnpu.h            # BradNPU neural processor definitions
 │       ├── fabric.h             # BradFusion Fabric interconnect API
 │       ├── spmp.h               # Super Power Memory Pool API
-│       ├── bradram.h            # BradRAM die interface
+│       ├── bradram.h            # BradRAM memory-controller interface (standard JEDEC dies, no custom DRAM)
 │       ├── braddrive.h          # BradDrive storage interface
 │       ├── bradcompress.h       # HDB compression/decompression API
 │       ├── brados.h             # BradOS process management
@@ -35,7 +38,6 @@ src/
 │   ├── fabric.c                 # Fabric driver stub
 │   ├── spmp.c                   # SPMP memory manager stub
 │   └── bradcvt_stub.c           # Brad-CVT translator stub
-├── brad-cvt/                    # Brad-CVT toolchain (future)
 └── tests/
     ├── CMakeLists.txt
     ├── test_eroe.c
@@ -47,10 +49,9 @@ src/
 ## Building
 
 ```bash
-mkdir build && cd build
-cmake .. -DCMAKE_INSTALL_PREFIX=/opt/brad
-make
-make test
+cmake -S toolchain -B build -DCMAKE_INSTALL_PREFIX=/opt/brad
+cmake --build build -j
+ctest --test-dir build --output-on-failure
 ```
 
 ## Options
@@ -59,7 +60,6 @@ make test
 |------|---------|-------------|
 | `BRAD_BUILD_DRIVERS` | ON | Build driver stubs |
 | `BRAD_BUILD_EMU` | OFF | Build emulation layer |
-| `BRAD_BUILD_CVT` | OFF | Build Brad-CVT toolchain |
 | `BRAD_BUILD_TESTS` | ON | Build unit tests |
 
 ## Requirements

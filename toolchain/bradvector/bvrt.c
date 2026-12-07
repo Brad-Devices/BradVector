@@ -21,6 +21,7 @@ struct bvrt_device {
     size_t             mem_size;
     uint64_t           insns;
     enum bv_status     status;
+    const char        *trap_reason;
     const uint64_t    *code;    /* resolved instruction stream */
     struct bvrt_warp  *wp;
 };
@@ -118,10 +119,17 @@ static inline int pred_ok(const struct bvrt_device *dev, int lane,
 static enum bv_status bvrt_trap(bvrt_device *dev, struct bvrt_warp *w,
                                 const char *why)
 {
-    (void)why;
     dev->status = BV_TRAP;
+    dev->trap_reason = why;
     (void)w;
     return BV_TRAP;
+}
+
+static enum bv_status bvrt_oob(bvrt_device *dev, const char *why)
+{
+    dev->status = BV_OOB;
+    dev->trap_reason = why;
+    return BV_OOB;
 }
 
 /* Predicated write to a scalar register (S0 is zero-register). */
@@ -495,7 +503,7 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
                 size_t addr;
                 if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm, 4, &addr))
-                    return bvrt_trap(dev, w, "LOAD oob");
+                    return bvrt_oob(dev, "LOAD oob");
                 uint32_t v;
                 memcpy(&v, dev->mem + addr, 4);
                 wr_s(dev, l, in.dst, v);
@@ -507,7 +515,7 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
                 size_t addr;
                 if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm,
                                  BV_VEC_LANES * 4, &addr))
-                    return bvrt_trap(dev, w, "LOADV oob");
+                    return bvrt_oob(dev, "LOADV oob");
                 for (int li = 0; li < BV_VEC_LANES; li++) {
                     uint32_t v;
                     memcpy(&v, dev->mem + addr + li * 4, 4);
@@ -520,7 +528,7 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
                 size_t addr;
                 if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm, 4, &addr))
-                    return bvrt_trap(dev, w, "STORE oob");
+                    return bvrt_oob(dev, "STORE oob");
                 memcpy(dev->mem + addr, &w->s[l][in.dst], 4);
             }
         break;
@@ -530,7 +538,7 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
                 size_t addr;
                 if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm,
                                  BV_VEC_LANES * 4, &addr))
-                    return bvrt_trap(dev, w, "STOREV oob");
+                    return bvrt_oob(dev, "STOREV oob");
                 for (int li = 0; li < BV_VEC_LANES; li++) {
                     uint32_t v = VR(dev, l, in.dst, li);
                     memcpy(dev->mem + addr + li * 4, &v, 4);
@@ -542,7 +550,7 @@ static enum bv_status execute_insn(bvrt_device *dev, struct bvrt_warp *w,
             if (lane_active(w, l) && pred_ok(dev, l, in.pred)) {
                 size_t addr;
                 if (!mem_addr_ok(dev, w->s[l][in.src1], in.imm, 4, &addr))
-                    return bvrt_trap(dev, w, "ATOMIC oob");
+                    return bvrt_oob(dev, "ATOMIC oob");
                 uint32_t old;
                 memcpy(&old, dev->mem + addr, 4);
                 uint32_t nv = old + w->s[l][in.src2];
@@ -712,6 +720,7 @@ bvrt_device *bvrt_create(size_t mem_bytes)
     dev->wp = &dev->warp;
     dev->img.version = BVBC_VERSION;
     dev->status = BV_OK;
+    dev->trap_reason = NULL;
     return dev;
 }
 
@@ -737,6 +746,7 @@ void bvrt_reset(bvrt_device *dev)
     memset(&dev->warp, 0, sizeof(dev->warp));
     dev->insns = 0;
     dev->status = BV_OK;
+    dev->trap_reason = NULL;
 }
 
 void *bvrt_mem(bvrt_device *dev)
@@ -769,3 +779,7 @@ int bvrt_launch(bvrt_device *dev, const char *kernel,
 
 struct bvbc_image *bvrt_image(bvrt_device *dev) { return &dev->img; }
 struct bvrt_warp *bvrt_warp(bvrt_device *dev)  { return &dev->warp; }
+const char *bvrt_trap_reason(bvrt_device *dev)
+{
+    return dev ? dev->trap_reason : NULL;
+}

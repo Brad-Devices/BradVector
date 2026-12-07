@@ -56,8 +56,9 @@ Every BradVector term, one line each.
 | Term | Definition |
 |---|---|
 | **SPMP** | Shared Memory Pool — the unified CPU/GPU/NPU off-chip memory. |
-| **BradRAM / L4** | On-die SRAM last-level cache. |
-| **Infinity Buffer** | 2 GB 3D-stacked on-package L3 (BradGfx Max / Max Xntensive). |
+| **BradRAM** | Brand for the memory subsystem: standard JEDEC LPDDR5X/DDR5 dies bought as-is; Brad's logic is in the memory controller, not a custom DRAM die. |
+| **L4 (assistant cache)** | SRAM system-level cache on the Brad memory controller — not on the DRAM die, and not a "BradRAM die" feature. |
+| **Infinity Buffer** | [VISION] / [TARGET] 2 GB 3D-stacked on-package L3 (BradGfx Max / Max Xntensive); not fabricated or measured. |
 | **L1** | 128 KB per cluster, 4-way, 64-byte lines, 4-cycle hit. |
 | **Backing store** | The L2 slice; sizes 512 KB (BradFx Lite) to 8 MB (BradGfx Max). |
 | **Coherency line** | 64 bytes — the granularity of CPU/GPU coherence. |

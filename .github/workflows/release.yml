@@ -24,6 +24,8 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       - id: v
         name: Read project version and compare with the tag
         run: |
@@ -60,6 +62,8 @@ jobs:
             name: macos-arm64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
       - name: Install build tools
         run: |
@@ -115,7 +119,9 @@ jobs:
           cp -r toolchain/include/brad    "$STAGE/include/"
           cp toolchain/README.md           "$STAGE/share/README.md"
           cp LICENSE                       "$STAGE/share/LICENSE"
-          cp release-notes.md              "$STAGE/share/RELEASE-NOTES.md" 2>/dev/null || true
+          # Release notes are generated in the `release` job on a different
+          # runner; there is no such file here to copy. The published GitHub
+          # release carries them via --notes-file.
 
           tar -czf "$NAME.tar.gz" -C stage "$NAME"
           # Build the zip from inside stage/ so its internal layout matches the
@@ -140,6 +146,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -174,7 +182,7 @@ jobs:
             echo
             echo "## Status"
             echo
-            echo "This is a **reference** toolchain. It is real, tested and runnable, and it is what the \`SHIPPED\` tag means in the docs — not a supported product with an SLA. See \`BRAND.md\` and the site for what is designed versus what runs."
+            echo "This is a **reference** toolchain. It is real, tested and runnable, and it is what the \`SHIPPED\` tag means in the docs — not a supported product with an SLA. See \`docs/00-index.md\` and the site for what is designed versus what runs."
           } > release-notes.md
 
       - name: Publish

@@ -176,7 +176,6 @@ static int cmd_cvt(int argc, char **argv)
 
     struct bradc_error err;
     memset(&err, 0, sizeof(err));
-    uint64_t insn_buf[BVBC_MAX_INSN];
     struct bvbc_image img;
     memset(&img, 0, sizeof(img));
     img.insns = insn_buf;
@@ -629,6 +628,9 @@ static int cmd_test(void)
     printf(fails ? "\n  %d check(s) FAILED\n" : "\n  all checks PASSED\n", fails);
     return fails ? 1 : 0;
 }
+
+/* 512 KiB instruction buffer -- file scope, not a threaded stack. */
+static uint64_t insn_buf[BVBC_MAX_INSN];
 
 int main(int argc, char **argv)
 {

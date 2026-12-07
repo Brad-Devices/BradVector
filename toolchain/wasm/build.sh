@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO="$(cd ../.. && pwd)"
-SRC="$REPO/src"
-OUT="$REPO/site/assets/bradvector.wasm"
+SRC="$REPO/toolchain"
+OUT="${WASM_OUT:-$PWD/bradvector.wasm}"
 
 FLAGS=(--target=wasm32 -O2 -ffreestanding)
 INC=(-Ishim_inc "-I$SRC/include" "-I$SRC/bradvector" "-I$SRC/bvlibs/include" -I.)

@@ -15,6 +15,8 @@ FP8 E5M2:  sign 1, exp 5, mant 2, bias 15.
 FP4 E2M1:  sign 1, exp 2, mant 1, bias 1.
   values: 0, +-0.5, +-0.75, +-1, +-1.5, +-2, +-3.
   (the NVIDIA-compatible E2M1 set; subnormals cover 0.5/0.75.)
+  magnitude code 0b0111 (0b1111 once the sign bit is set) is RESERVED:
+  this set has no Inf/NaN, so decoding it raises TifaError.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from ._errors import TifaError
 
 import math
 import struct
+from collections.abc import Sequence
 from typing import Callable
 
 _E4M3 = (1, 4, 3, 7)
@@ -32,11 +35,14 @@ _E5M2 = (1, 5, 2, 15)
 def _encode_float(f: float, fmt: tuple[int, int, int, int]) -> int:
     """float -> encoded bits in a custom format (round-to-nearest-even)."""
     sign, exp, mant, bias = fmt
-    if math.isnan(f):
-        return (0x7F << (mant + 1)) | (1 << mant)  # quiet NaN
-    if math.isinf(f):
-        base = 0x7F << (mant + 1)
-        return base if f > 0 else base | (0x80 << (exp + mant))
+    if math.isnan(f) or math.isinf(f):
+        # Exponent-all-ones field, not 0x7F shifted by the mantissa width —
+        # that produced 11-bit codes in an 8-bit format (0x7f0/0x7f8).
+        exp_ones = ((1 << exp) - 1) << mant
+        sign_bit = (1 << (exp + mant)) if math.copysign(1.0, f) < 0 else 0
+        if math.isnan(f):
+            return exp_ones | ((1 << mant) - 1) | sign_bit  # quiet NaN
+        return exp_ones | sign_bit
     b = 1 if f < 0 else 0
     a = abs(f)
     if a == 0.0:
@@ -49,7 +55,9 @@ def _encode_float(f: float, fmt: tuple[int, int, int, int]) -> int:
     e_unbiased = e2 - 1
     e_field = e_unbiased + bias
     if e_field <= 0:                  # subnormal
-        step = 2 ** (-bias - mant)
+        # Must match _decode_float's e==0 branch: m * 2**(-bias+1-mant).
+        # The old 2**(-bias-mant) made round-trips 2x too large.
+        step = 2 ** (-bias + 1 - mant)
         m = round(a / step)
         if m >= 1 << mant:            # rounded up to smallest normal
             return (b << (exp + mant)) | (1 << mant)
@@ -94,7 +102,13 @@ def _fp4_encode(f: float) -> int:
 
 
 def _fp4_decode(bits: int) -> float:
-    mag = _FP4_MAG[bits & 0b0111]
+    code = bits & 0b0111
+    if code not in _FP4_MAG:
+        raise TifaError(
+            f"FP4 code 0b{bits:04b} (magnitude 0b{code:03b}) is reserved; "
+            "E2M1 has no Inf/NaN — clamp or mask before decoding"
+        )
+    mag = _FP4_MAG[code]
     return mag if not (bits & 0b1000) else -mag
 
 
@@ -145,6 +159,10 @@ class Quantizer:
 
     def quantize(self, values):
         """values: iterable of floats -> list of encoded ints + decode + scale."""
+        # A generator is consumed by the dynamic-range pass; materialize any
+        # non-sequence up front so the encode pass still sees the values.
+        if not isinstance(values, Sequence):
+            values = list(values)
         if self.mode == "dynamic":
             scale = max((abs(v) for v in values), default=0.0)
             self.scale = scale

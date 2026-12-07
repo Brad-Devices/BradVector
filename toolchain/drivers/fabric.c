@@ -293,9 +293,10 @@ int fabric_atomic_cas(struct fabric_channel *ch,
     uint64_t *ref = fabric_atomic_ref(ch->dst_node, addr);
     if (!ref)
         return -ENODEV;
-    uint64_t old = __atomic_exchange_n(ref, desired, __ATOMIC_SEQ_CST);
-    if (old != expected) {
-        __atomic_exchange_n(ref, old, __ATOMIC_SEQ_CST);   /* roll back */
+    uint64_t old = expected;
+    if (!__atomic_compare_exchange_n(ref, &old, desired, 0,
+                                     __ATOMIC_SEQ_CST,
+                                     __ATOMIC_SEQ_CST)) {
         if (prev) *prev = old;
         return 1;
     }

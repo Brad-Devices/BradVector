@@ -1,7 +1,8 @@
 # TIFA AI toolchain — reference SDK (`import tifa`)
 
 The developer weapon that makes CUDA irrelevant for the next generation
-(`BRADCVT_DRIVERS.md` §4), as a **runnable Python reference**.
+(the Brad-CVT strategy in `docs/09-platform.md`), as a **runnable Python
+reference**.
 
 ```python
 import tifa
@@ -23,7 +24,7 @@ tifa.Quantizer("fp8").quantize(tensor)  # FP8/FP4/INT4, no calibration
 Run the demo:
 
 ```sh
-python3 src/tifa/examples/bench.py
+python3 toolchain/tifa/examples/bench.py
 ```
 
 ## Honest boundaries

@@ -14,7 +14,7 @@ the shipped reference stack (`bradc` → `.bvbc` → `BVRT` → `bradlib`) plus 
 >
 > **Published.** The public boundary of this suite — the BVML/BVN API headers,
 > the `.bvbs` kernels, the shared tests, and an independent host-side
-> reference implementation — is shipped as `Brad-Devices/BVLibs` (MIT)
+> reference implementation — is shipped as `Brad-Devices/BVLibs` (Apache-2.0)
 > and runs in the brand site's in-browser wasm. The ISA-level reference
 > runtime (`bradc`, `BVRT`) and the fabric-bound `BVComm` stay in this private
 > repo.
@@ -49,7 +49,7 @@ source. Editing a `.bvbs` triggers reconfigure automatically.
 ## Build & test
 
 ```
-cmake -S src -B build -DBRAD_BUILD_BVLIB=ON
+cmake -S toolchain -B build -DBRAD_BUILD_BVLIB=ON
 cmake --build build --target test_bvml test_bvn test_bvcomm
 cd build && ctest -R "bvml|bvn|bvcomm" --output-on-failure
 ```
@@ -97,17 +97,18 @@ is process-global, so one world per process.
 
 ## Tooling integration
 
-- **braddev** (`src/braddev`, built when `BRAD_BUILD_BVLIB` is on): `braddev lib test`
+- **braddev** (`toolchain/braddev`, built when `BRAD_BUILD_BVLIB` is on): `braddev lib test`
   runs a BVML/BVN self-check, and `braddev test` folds the same check into its
   Kit self-test output.
-- **WASM bridge** (`src/wasm/build.sh`): `/assets/bradvector.wasm` compiles `bvml.c` +
+- **WASM bridge** (`toolchain/wasm/build.sh`): `bradvector.wasm` compiles `bvml.c` +
   `bvn.c` freestanding (no libc/libm — `wasm_shim.c` provides the
   transcendental approximations the reference runtime needs for
   `EXP2`/`LOG2`/`SIN`/`COS`).
   Exports: `brad_wasm_bvml_saxpy`, `brad_wasm_bvml_dot`, `brad_wasm_bvml_gemm`,
   `brad_wasm_bvn_relu`, `brad_wasm_bvn_affine`, `brad_wasm_bvn_softmax`, `brad_wasm_bvn_gelu`,
   `brad_wasm_bvn_silu`, `brad_wasm_lib_check`. The JS wrapper exposes them as
-  `BradVector.lib.*` in `site/js/bradvector.js`. Note the shim's runtime math is
+  `BradVector.lib.*` in the site's JS wrapper (ships with the website, not this
+  repo). Note the shim's runtime math is
   polynomial (~1e-6 accuracy), so any PR on the SFU ops should be validated
   against libm, not through the wasm (a kernel fault there is not a substitute
   for an independent reference).

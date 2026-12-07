@@ -25,5 +25,6 @@ The code and the specification are licensed permissively on purpose: a
 specification nobody may build on is not a standard. The name is what is
 protected here, and it is protected by trademark registration.
 
-See COMPANY/IP_PUBLICATION_POLICY.md in the Brad Devices repository for the
-publication policy, and TRADEMARKS.md for the full reserved list.
+The publication policy (COMPANY/IP_PUBLICATION_POLICY.md) and the full reserved
+list (TRADEMARKS.md) live in the internal Brad Devices monorepo, not in this
+public repository.

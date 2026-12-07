@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """TIFA-SDK reference demo — build a model, optimize it, spool and quantize.
 
-Run:  python3 src/tifa/examples/bench.py
+Run:  python3 toolchain/tifa/examples/bench.py
 """
 
 import sys
+from pathlib import Path
 
-sys.path.insert(0, "/storage/self/primary/Project/Brad Devices/src/tifa/sdk")
+# Resolve from this file, not from whichever machine's home directory —
+# repo layout is toolchain/tifa/examples/bench.py -> toolchain/tifa/sdk.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "sdk"))
 
 from tifa import (
     AutoNeuroStream, Device, LayerSpec, MoESpooler,

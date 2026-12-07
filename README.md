@@ -76,9 +76,11 @@ toolchain/
   include/brad/             public headers (bradlib, bradsense, spmp, fabric, ...)
   braddev/                  the one-binary dev CLI: cvt / run / dbg / timeline / test
   bradvector/               the assembler (bradc) and the BVRT runtime
-  asm/ brad-cvt/ drivers/   assembler, converter, and reference driver implementations
+  asm/ drivers/             assembler and reference driver implementations
+                            (Brad-CVT is not present in this public repo)
   bvlibs/                   BVML / BVN / BVComm reference libraries and kernels
-  tests/                    the ctest suite — 15 tests, all of them receipts
+  tests/                    the ctest suite — run `ctest --test-dir build -N`
+                            for the current test count; no hand-typed number
   rtl/                      reference RTL exercised by the toolchain tests
 ```
 

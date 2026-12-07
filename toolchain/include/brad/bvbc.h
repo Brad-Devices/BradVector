@@ -26,7 +26,9 @@
  *   ...      ...  instruction stream: ninsn × 8 bytes
  *
  * Words in the instruction stream are serialized little-endian so the
- * container is endian-portable across host tiers.
+ * container is endian-portable across host tiers.  bvbc_unpack keeps a
+ * pointer into the buffer rather than copying, so the caller must pass
+ * an 8-byte-aligned buffer; big-endian hosts are rejected by the reader.
  */
 
 /* Container magic: ASCII "BVBC0001" stored little-endian as a uint64. */

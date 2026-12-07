@@ -433,10 +433,11 @@ static void test_bvrt_negative_address_traps(void)
     CHECK(bvrt_load(dev, &img) == 0);
     memset(TEST_MEM(dev), 0, 4096);
     CHECK(bvrt_launch(dev, "oob", NULL, 0) == 0);
-    CHECK(bvrt_run(dev, 1000) == BV_TRAP);
+    CHECK(bvrt_run(dev, 1000) == BV_OOB);
+    CHECK(strstr(bvrt_trap_reason(dev), "LOAD oob"));
 
     bvrt_destroy(dev);
-    printf("  BVRT negative-address LOAD traps ok\n");
+    printf("  BVRT negative-address LOAD reports OOB ok\n");
 }
 
 /* LOADV must fill the vector file.  The old code wrote into the scalar
@@ -525,10 +526,35 @@ static void test_cmp_conditions(void)
     printf("  BVRT CMP conditions and immediate form ok\n");
 }
 
+/* The container promises little-endian, 8-aligned instruction words.
+ * bvbc_pack now pads the const region so insns is aligned relative to an
+ * 8-aligned container buffer. */
+static void test_bvbc_alignment(void)
+{
+    uint64_t insns[256];
+    struct bvbc_image img;
+    assemble_saxpy(&img, insns);
+
+    size_t sz = bvbc_serialize_size(&img);
+    CHECK(sz <= 1024);
+    _Alignas(8) uint8_t buf[1024];
+    memset(buf, 0, sizeof(buf));
+    CHECK(bvbc_pack(&img, buf, sizeof(buf)) == sz);
+
+    struct bvbc_image out;
+    CHECK(bvbc_unpack(buf, sz, &out) == 0);
+    CHECK(((uintptr_t)out.insns & 7u) == 0);
+    CHECK(out.ninsn == img.ninsn);
+    for (uint32_t i = 0; i < out.ninsn; i++)
+        CHECK(out.insns[i] == insns[i]);
+    printf("  BVBC instruction stream is 8-byte aligned ok\n");
+}
+
 int main(void)
 {
     test_assemble_vector();
     test_bvbc_roundtrip();
+    test_bvbc_alignment();
     test_bvrt_saxpy();
     test_bvrt_negative_address_traps();
     test_bvrt_loadv_vector_file();

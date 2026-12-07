@@ -100,11 +100,16 @@ static uint32_t kernel_name_off(const struct bvbc_image *img, uint32_t ki)
     return (uint32_t)off;
 }
 
+static size_t insn_pad(size_t off)
+{
+    return (BV_INSN_SIZE - (off % BV_INSN_SIZE)) % BV_INSN_SIZE;
+}
+
 size_t bvbc_serialize_size(const struct bvbc_image *img)
 {
-    return BVBC_HEADER_SIZE + kernel_table_size(img) +
-           strpool_len(img) + img->nconst +
-           (size_t)img->ninsn * BV_INSN_SIZE;
+    size_t c0 = BVBC_HEADER_SIZE + kernel_table_size(img);
+    size_t off = c0 + strpool_len(img) + img->nconst;
+    return off + insn_pad(off) + (size_t)img->ninsn * BV_INSN_SIZE;
 }
 
 static size_t const_data_off(const struct bvbc_image *img)
@@ -142,10 +147,12 @@ size_t bvbc_pack(const struct bvbc_image *img, uint8_t *buf, size_t cap)
     if (img->nconst)
         memcpy(buf + c0 + const_data_off(img), img->const_blob, img->nconst);
 
-    /* instruction stream */
+    /* instruction stream -- aligned so the container can be mapped as
+     * uint64_t[] on strict-alignment hosts. */
+    size_t insn_off = c0 + strpool_len(img) + img->nconst;
+    insn_off += insn_pad(insn_off);
     for (uint32_t i = 0; i < img->ninsn; i++)
-        wr64(buf + c0 + strpool_len(img) + img->nconst +
-             (size_t)i * BV_INSN_SIZE, img->insns[i]);
+        wr64(buf + insn_off + (size_t)i * BV_INSN_SIZE, img->insns[i]);
 
     return total;
 }
@@ -156,6 +163,11 @@ int bvbc_unpack(const uint8_t *buf, size_t len, struct bvbc_image *img)
     for (int i = 0; i < 8; i++)
         magic[i] = (uint8_t)(BVBC_MAGIC >> (8 * i));
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    /* The stream is serialized little-endian; this zero-copy reader
+     * cannot byte-swap in place.  Big-endian hosts need a decoding reader. */
+    return -1;
+#endif
     if (!buf || !img || len < BVBC_HEADER_SIZE)
         return -1;
     if (memcmp(buf, magic, 8) != 0)
@@ -172,7 +184,9 @@ int bvbc_unpack(const uint8_t *buf, size_t len, struct bvbc_image *img)
 
     size_t kt_size = 16u * nkern;
     size_t c0 = BVBC_HEADER_SIZE + kt_size;
-    if (len < c0 + nconst + (size_t)ninsn * BV_INSN_SIZE)
+    size_t insn_off = c0 + nconst;
+    insn_off += insn_pad(insn_off);
+    if (len < insn_off + (size_t)ninsn * BV_INSN_SIZE)
         return -1;
 
     memset(img, 0, sizeof(*img));
@@ -190,7 +204,8 @@ int bvbc_unpack(const uint8_t *buf, size_t len, struct bvbc_image *img)
 
         if (noff >= nconst)
             return -1;
-        if (eoff % BV_INSN_SIZE != 0)
+        if (eoff % BV_INSN_SIZE != 0 ||
+            eoff / BV_INSN_SIZE >= ninsn)
             return -1;
 
         img->kernels[i].entry = eoff / BV_INSN_SIZE;
@@ -213,6 +228,6 @@ int bvbc_unpack(const uint8_t *buf, size_t len, struct bvbc_image *img)
         return -1;
 
     img->const_blob = (const char *)(buf + c0 + names_len);
-    img->insns = (uint64_t *)(void *)(buf + c0 + nconst);
+    img->insns = (uint64_t *)(void *)(buf + insn_off);
     return 0;
 }

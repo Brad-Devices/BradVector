@@ -77,3 +77,33 @@ jobs:
         run: cmake --build build -j
       - name: ctest
         run: ctest --test-dir build --output-on-failure
+
+  rtl-tree:
+    name: Full RTL tree elaborates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Elaborate the BradISA RTL tree
+        run: iverilog -g2012 -t null -I toolchain/rtl/verilog toolchain/rtl/verilog/*.v
+      - name: Elaborate the BradGfx top with the quarantined vector core
+        run: >
+          iverilog -g2012 -t null -I toolchain/rtl -I rtl/verilog
+          toolchain/rtl/bradgfx_top.v toolchain/rtl/bradrt_core.v
+          toolchain/rtl/neurostream_core.v rtl/verilog/bradvector_core.v
+      - name: Run the BradISA core testbench
+        run: |
+          iverilog -g2012 -o tb.out -I toolchain/rtl/verilog toolchain/rtl/verilog/*.v
+          vvp tb.out | tee tb.log
+          grep -q PASS tb.log
+
+  tifa:
+    name: TIFA reference numerics
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run quantizer regressions
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 toolchain/tifa/tests/test_quant.py
+          PYTHONDONTWRITEBYTECODE=1 python3 toolchain/tifa/examples/bench.py

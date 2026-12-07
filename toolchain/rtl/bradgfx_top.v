@@ -23,7 +23,7 @@ module bradgfx_top #(
     output wire         fabric_valid,
     output wire [8:0]   irq,
     input  wire [2:0]   pwr_state,
-    output wire         pwr_ack
+    output reg          pwr_ack
 );
 
 localparam NUM_IRQ = 9;
@@ -97,6 +97,8 @@ generate
             .rst_n(rst_n && vec_enable[v]),
             .enable(vec_enable[v]),
             .warp_id(v[4:0]),
+            .launch(1'b0),
+            .launch_pc(32'd0),
             .ifetch_addr(),
             .ifetch_data(128'd0),
             .ifetch_valid(1'b0),
@@ -289,8 +291,10 @@ always @(posedge clk or negedge rst_n) begin
                 14'h0014: mmio_rdata_reg <= gfx_pwr_limit;
                 14'h0015: mmio_rdata_reg <= gfx_temp_limit;
                 14'h0016: mmio_rdata_reg <= gfx_perf_cntr_cfg;
-                14'h0017: mmio_rdata_reg <= gfx_perf_cntr_0[31:0];
-                14'h0018: mmio_rdata_reg <= gfx_perf_cntr_1[31:0];
+                14'h0017: mmio_rdata_reg <= inf_buf_base[31:0];
+                14'h0018: mmio_rdata_reg <= gfx_perf_cntr_0[31:0];
+                14'h0019: mmio_rdata_reg <= gfx_perf_cntr_1[31:0];
+                14'h001A: mmio_rdata_reg <= inf_buf_base[63:32];
                 14'h0400: mmio_rdata_reg <= cmd_queue_head;
                 14'h0401: mmio_rdata_reg <= cmd_queue_tail;
                 14'h0402: mmio_rdata_reg <= cmd_queue_base[31:0];

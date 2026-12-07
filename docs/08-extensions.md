@@ -125,6 +125,6 @@ A typical frame: shader clusters rasterize geometry, BradRT cores trace rays, Ne
 | BradRT ISA + opcodes | SOLID (spec) / DESIGNED (silicon) |
 | Neuro-Stream ISA + opcodes | SOLID (spec) / DESIGNED (silicon) |
 | BradSense-Render pipeline | DESIGNED |
-| BVRT execution of `RT_*` / `NS_*` | SHIPPED (runtime accepts the opcodes) |
+| BVRT execution of `RT_*` / `NS_*` | DESIGNED — opcodes specified, **not implemented** in BVRT (the runtime traps them as unimplemented) |
 
 See also: [Architecture](02-architecture.md), [Memory](05-memory.md), [ISA reference](../isa/BRADVECTOR_ISA.md).

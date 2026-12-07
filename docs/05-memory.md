@@ -20,8 +20,8 @@ The GPU reads and writes the shared SPMP pool through the BradFusion fabric. The
 ```
 
 - **SPMP** is the unified off-chip pool. CPU cores, GPU shader clusters, and the NPU all address it.
-- **BradRAM / L4** is the on-die SRAM last-level cache.
-- **Infinity Buffer** is an on-package 3D-stacked L3 present only on the top dedicated parts.
+- **BradRAM** is the brand for the memory subsystem: standard JEDEC LPDDR5X/DDR5 dies bought as-is, with Brad's value in the **memory controller** — DDS predictive prefetch, the **L4 SRAM system-level assistant cache** (on the controller, not on the DRAM die), inline BradSec-RAM encryption, and EROE power management. No custom DRAM die is fabricated.
+- **Infinity Buffer** is a [VISION] / [TARGET] on-package 3D-stacked L3 specified only for the top dedicated parts; no such part has been fabricated or measured.
 
 ## Cache hierarchy
 
@@ -54,7 +54,11 @@ The GPU reads and writes the shared SPMP pool through the BradFusion fabric. The
 
 ### Infinity Buffer
 
-The Infinity Buffer is a 3D-stacked SRAM tile acting as a massive L3, present on BradGfx Max / Max Xntensive only.
+> **[VISION] / [TARGET]** — the Infinity Buffer and every number in the table
+> below are design targets. No tile of this kind has been fabricated or
+> measured.
+
+The Infinity Buffer is a 3D-stacked SRAM tile specified as a massive L3 for BradGfx Max / Max Xntensive only.
 
 | Parameter | Value |
 |---|---|

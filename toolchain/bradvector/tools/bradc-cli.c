@@ -18,6 +18,9 @@ static void usage(const char *prog)
     fprintf(stderr, "usage: %s input.bvbs [-o output.bvbc] [-d]\n", prog);
 }
 
+/* 512 KiB instruction buffer -- file scope, not a threaded stack. */
+static uint64_t insn_buf[BVBC_MAX_INSN];
+
 int main(int argc, char **argv)
 {
     const char *in = NULL, *out = NULL;
@@ -45,7 +48,6 @@ int main(int argc, char **argv)
     struct bradc_error err;
     memset(&err, 0, sizeof(err));
 
-    uint64_t insn_buf[BVBC_MAX_INSN];
     struct bvbc_image img;
     memset(&img, 0, sizeof(img));
     img.insns = insn_buf;

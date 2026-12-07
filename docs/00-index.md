@@ -87,4 +87,4 @@ Looking something up?
 
 ## Licence
 
-ISA documentation and RTL are released under the [MIT licence](../LICENSE).
+ISA documentation and RTL are released under the [Apache-2.0 licence](../LICENSE).

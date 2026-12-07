@@ -1,7 +1,8 @@
 # BMS REST API — v1 (reference specification)
 
 > Brad Mobile Services API, **version 1**. Companion to
-> `Brad Software/OS/BMS_SPEC.md` §5 (the developer API surface).
+> `Brad Software/OS/BMS_SPEC.md` §5 (the developer API surface; that spec lives
+> in the internal Brad Devices monorepo, not this public repo).
 > This document makes that surface **concrete**: exact routes, request
 > and response JSON, auth and error envelopes for a reference
 > implementation.
@@ -188,7 +189,7 @@ Priorities: `critical | high | normal`.
 
 ## 10. Reference server
 
-`python3 src/bms/reference_server.py` runs the loopback server on
+`python3 toolchain/bms/reference_server.py` runs the loopback server on
 `127.0.0.1:8085` (variable `BMS_PORT` to change). Python stdlib only,
 no dependency install. Every endpoint above is implemented; state is
 in-memory and resets on restart. See `README.md` in this directory.

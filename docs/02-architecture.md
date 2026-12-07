@@ -48,6 +48,10 @@ How a Torox GPU is put together, from the command frontend down to the shader cl
 
 Each GPU is built from **Shader Clusters** — groups of unified shader cores that handle vertex, pixel, compute and tessellation workloads. Shader cores are the hardware that executes the BradVector ISA.
 
+> **[VISION] / [TARGET]** — every SKU, cluster-count, core-count and TFLOPS
+> figure in this section is a design target. No such silicon has been
+> fabricated, and none of these numbers is measured.
+
 | SKU | Est. clusters | Shader cores | FP32 TFLOPS (est.) |
 |-----|--------------|--------------|-------------------|
 | BradGfx Lite | 8 | 512 | 4–6 |
@@ -87,6 +91,10 @@ BGTnnn[-tier]
 The generation number is **architecture generation, not core count**. `nnn = 100` is Torox G1 (`BGT100`, `BFT100`, `BAT100`); `200` is G2, and so on. The optional tier suffix (`-L`, `-S`, `-U`, `-M`, `-X`) distinguishes SKUs within a generation without clashing with the generation number.
 
 ### Torox G1 (100-series)
+
+> **[VISION] / [TARGET]** — the die tables below (BGT / BFT / BAT) are design
+> targets: core counts, bandwidths and TDPs are specified, not measured on
+> fabricated parts.
 
 **BGT — BradGfx Torox (dedicated):**
 
