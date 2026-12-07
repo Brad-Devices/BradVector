@@ -201,6 +201,8 @@ always @(posedge clk or negedge rst_n) begin
         fabric_valid_reg <= 1'b0;
         fabric_write_reg <= 1'b0;
         fabric_read_reg <= 1'b0;
+        fabric_addr_reg  <= 48'd0;
+        fabric_wdata_reg <= 512'd0;
     end else begin
         mmio_ready_reg <= 1'b0;
 
@@ -258,12 +260,17 @@ always @(posedge clk or negedge rst_n) begin
                 14'h0404: begin
                     cmd_doorbell <= cmd_doorbell + 32'd1;
                     busy_flag <= 1'b1;
+                    fabric_addr_reg <= cmd_queue_base[47:0];
+                    fabric_valid_reg <= 1'b1;
                 end
                 14'h0017: begin
                     inf_buf_base[31:0] <= mmio_wdata;
                 end
             endcase
         end
+
+        if (fabric_valid_reg && fabric_ready)
+            fabric_valid_reg <= 1'b0;
 
         if (mmio_read && !mmio_ready_reg) begin
             mmio_ready_reg <= 1'b1;

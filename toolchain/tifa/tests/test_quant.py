@@ -112,5 +112,23 @@ class SpotChecks(unittest.TestCase):
         self.assertEqual(encode_float(-5, "int4"), 0b1011)
 
 
+class MoERouting(unittest.TestCase):
+    """Gate rows wider than the expert matrix must raise, not IndexError."""
+
+    def test_wide_gate_row_raises_tifa_error(self):
+        from tifa import MoESpooler
+        spooler = MoESpooler(top_k=1)
+        with self.assertRaises(tifa.TifaError):
+            spooler.route([[1.0, 2.0]], token_gate=[[0.1, 0.2, 9.9]])
+
+    def test_matching_gate_row_routes(self):
+        from tifa import MoESpooler
+        spooler = MoESpooler(top_k=1)
+        result = spooler.route(
+            [[1.0], [3.0]], token_gate=[[0.5, 0.9], [0.1, 0.2]])
+        self.assertEqual(set(result["active"]), {1})
+        self.assertEqual(set(result["cold"]), {0})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

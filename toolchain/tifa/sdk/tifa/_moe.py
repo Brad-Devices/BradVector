@@ -34,10 +34,12 @@ class MoESpooler:
             raise TifaError("expert matrix is empty")
         experts = len(weights)
         if token_gate is not None:
-            scores = [float(max(abs(g) for g in row)) for row in token_gate]
             # aggregate across tokens by max gate value per expert
             colmax = [0.0] * experts
             for row in token_gate:
+                if len(row) != experts:
+                    raise TifaError(
+                        f"token_gate row width {len(row)} != experts {experts}")
                 for j, g in enumerate(row):
                     if abs(g) > colmax[j]:
                         colmax[j] = abs(float(g))

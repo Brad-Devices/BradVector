@@ -51,8 +51,12 @@ module brad_core (
     wire        branch_taken;
 
     // ─── Register file ─────────────────────────────────────────
-    wire [3:0]  rf_raddr1 = d_rs1;
-    wire [3:0]  rf_raddr2 = (d_opcode == BRAD_OP_STW) ? d_rs2 : 4'd0;
+    // Read addresses come from the F-stage instruction being captured
+    // into D this edge (raw_* below).  The registered d_rs1 belongs to
+    // the previous instruction, so rf_rdata1 latched into d_rs1_val was
+    // the wrong register's value.
+    wire [3:0]  rf_raddr1 = raw_rs1;
+    wire [3:0]  rf_raddr2 = (raw_op == BRAD_OP_STW) ? raw_rs2 : 4'd0;
     wire [31:0] rf_rdata1;
     wire [31:0] rf_rdata2;
     wire        rf_we;
@@ -67,10 +71,25 @@ module brad_core (
     );
 
     // ─── Hazard detection ─────────────────────────────────────
-    // RAW hazard: decode reads a register that EX is writing
-    wire raw_hazard = d_valid && e_valid && e_reg_we && (e_rd != BRAD_R0) &&
-                      ((d_rs1 == e_rd) || (d_opcode == BRAD_OP_STW && d_rs2 == e_rd));
-    wire stall = raw_hazard;
+    // RAW hazard: the F-stage instruction reads a register that a
+    // younger producer (in D, about to enter E) or the E-stage
+    // instruction will write at the end of this cycle -- too late for
+    // this edge's operand capture.  Freeze fetch only and bubble D;
+    // D and E keep advancing, so the producer lands in the RF and the
+    // held instruction captures it next cycle.  (Freezing D/E too made
+    // the stall permanent: the producer could never leave E.)
+    wire f_reads_rs1 = f_valid && (raw_rs1 != BRAD_R0);
+    wire f_reads_rs2 = f_valid && (raw_op == BRAD_OP_STW) && (raw_rs2 != BRAD_R0);
+    wire prod_e = e_valid && e_reg_we && (e_rd != BRAD_R0) &&
+                  ((f_reads_rs1 && raw_rs1 == e_rd) ||
+                   (f_reads_rs2 && raw_rs2 == e_rd));
+    wire prod_d = d_valid && d_reg_we && (d_rd != BRAD_R0) &&
+                  ((f_reads_rs1 && raw_rs1 == d_rd) ||
+                   (f_reads_rs2 && raw_rs2 == d_rd));
+    wire prod_call = d_valid && (d_opcode == BRAD_OP_CALL) &&
+                     ((f_reads_rs1 && raw_rs1 == BRAD_LR) ||
+                      (f_reads_rs2 && raw_rs2 == BRAD_LR));
+    wire stall = prod_e || prod_d || prod_call;
 
     // ─── Fetch stage ──────────────────────────────────────────
     assign imem_addr = pc;
@@ -85,7 +104,9 @@ module brad_core (
             // Flush on branch
             f_valid <= 1'b0;
             pc      <= next_pc;
-        end else if (!stall) begin
+        end else if (stall) begin
+            // Hold the fetched instruction until its producer writes back.
+        end else begin
             f_valid <= 1'b1;
             f_pc    <= pc;
             f_insn  <= imem_rdata;
@@ -112,9 +133,9 @@ module brad_core (
             d_rs2_val <= 32'd0;
             d_imm     <= 32'd0;
             d_reg_we  <= 1'b0;
-        end else if (branch_taken) begin
+        end else if (branch_taken || stall) begin
             d_valid <= 1'b0;
-        end else if (!stall) begin
+        end else begin
             d_valid   <= f_valid;
             d_pc      <= f_pc;
             d_opcode  <= raw_op;
@@ -171,7 +192,7 @@ module brad_core (
             e_mem_req    <= 1'b0;
             e_mem_we     <= 1'b0;
             e_store_data <= 32'd0;
-        end else if (!stall) begin
+        end else begin
             e_valid   <= d_valid && !branch_taken;
             e_rd      <= d_rd;
             e_reg_we  <= d_reg_we;

@@ -92,11 +92,25 @@ jobs:
           iverilog -g2012 -t null -I toolchain/rtl -I rtl/verilog
           toolchain/rtl/bradgfx_top.v toolchain/rtl/bradrt_core.v
           toolchain/rtl/neurostream_core.v rtl/verilog/bradvector_core.v
-      - name: Run the BradISA core testbench
+      - name: Run the BradISA core testbench (standalone)
+        # Each testbench runs in its own binary: compiling both into one
+        # let the vector smoke test finish first and mask a real FAIL.
         run: |
-          iverilog -g2012 -o tb.out -I toolchain/rtl/verilog toolchain/rtl/verilog/*.v
-          vvp tb.out | tee tb.log
-          grep -q PASS tb.log
+          iverilog -g2012 -o tb_core.out -I toolchain/rtl/verilog \
+            toolchain/rtl/verilog/tb_brad_core.v \
+            toolchain/rtl/verilog/brad_core.v \
+            toolchain/rtl/verilog/brad_regfile.v \
+            toolchain/rtl/verilog/bradisa_defines.v
+          vvp tb_core.out | tee tb_core.log
+          grep -qx PASS tb_core.log
+      - name: Run the BradGfx top smoke test
+        run: |
+          iverilog -g2012 -o tb_top.out -I toolchain/rtl -I rtl/verilog \
+            toolchain/rtl/tb_bradgfx_top.v \
+            toolchain/rtl/bradgfx_top.v toolchain/rtl/bradrt_core.v \
+            toolchain/rtl/neurostream_core.v rtl/verilog/bradvector_core.v
+          vvp tb_top.out | tee tb_top.log
+          grep -q 'PASS: bradgfx_top smoke test' tb_top.log
 
   tifa:
     name: TIFA reference numerics
