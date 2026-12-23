@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install iverilog
         run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Vector regfile gate -- header arbiter, prototype banner, declared divergence
+        run: python3 tools/check_vector_regfile.py
       - name: Elaborate the BradVector core
         run: iverilog -g2012 -t null -o elab.out rtl/verilog/bradvector_core.v
       - name: Run the bundled RTL smoke test
